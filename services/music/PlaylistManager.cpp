@@ -232,6 +232,9 @@ void PlaylistManager::setShuffleMode(bool enabled) {
 void PlaylistManager::onTrackFinished() {
   std::cout << "[PlaylistManager] Track finished: " << currentIndex + 1
             << std::endl;
+  if (currentPlaylist.empty()) {
+    return;
+  }
   if (looping || currentIndex + 1 < static_cast<int>(currentPlaylist.size())) {
     if (looping &&
         currentIndex + 1 >= static_cast<int>(currentPlaylist.size())) {
@@ -241,8 +244,7 @@ void PlaylistManager::onTrackFinished() {
     }
   } else {
     std::cout << "[PlaylistManager] Playlist finished" << std::endl;
-    currentIndex = -1;
-    activeSocket.clear();
+    currentIndex = static_cast<int>(currentPlaylist.size()) - 1;
   }
 }
 

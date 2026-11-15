@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <mutex>
 #include <print>
 #include <ranges>
 #include <span>
@@ -12,9 +13,16 @@ extern "C" {
 #include <libavutil/avutil.h>
 }
 
+namespace {
+std::once_flag ffmpegInitFlag;
+void initFFmpegOnce() {
+  std::call_once(ffmpegInitFlag, [] { avformat_network_init(); });
+}
+} // namespace
+
 std::expected<void, std::string>
 MkvAudioTrackInfo::openFile(std::string_view filepath) {
-  avformat_network_init();
+  initFFmpegOnce();
   filename_ = filepath;
   AVFormatContext *ctx{};
   if (int ret = avformat_open_input(&ctx, filepath.data(), nullptr, nullptr);
@@ -35,7 +43,6 @@ void MkvAudioTrackInfo::extractAudioTracks() {
   auto streams = std::span{format_ctx_->streams, format_ctx_->nb_streams};
   for (auto &&[idx, stream] : streams | std::views::enumerate) {
     auto *codec_params = stream->codecpar;
-
     if (codec_params->codec_type != AVMEDIA_TYPE_AUDIO) {
       continue;
     }
@@ -50,18 +57,16 @@ void MkvAudioTrackInfo::extractAudioTracks() {
     if (auto *tag = av_dict_get(stream->metadata, "title", nullptr, 0)) {
       track.title = tag->value;
     }
-    // Используем оригинальные имена полей FFmpeg (с подчеркиванием)
-    track.sampleRate = codec_params->sample_rate; // было sampleRate
+    track.sampleRate = codec_params->sample_rate;
     track.channels = codec_params->ch_layout.nb_channels;
     if (codec_params->ch_layout.nb_channels > 0) {
       std::string buf(256, '\0');
-      // Правильное имя функции - av_channel_layout_describe
       av_channel_layout_describe(&codec_params->ch_layout, buf.data(),
                                  buf.size());
       buf.resize(std::strlen(buf.c_str()));
       track.channelLayout = std::move(buf);
     }
-    track.bitRate = codec_params->bit_rate; // было bitRate
+    track.bitRate = codec_params->bit_rate;
     if (auto *tag =
             av_dict_get(stream->metadata, "default_track", nullptr, 0)) {
       track.isDefault = std::string_view{tag->value} == "1";
@@ -78,7 +83,6 @@ void MkvAudioTrackInfo::printTrackInfo(int index) const {
     std::println("Invalid track index");
     return;
   }
-
   const auto &track = audio_tracks_[index];
   std::println("=== Audio Track {} ===", index);
   std::println("Stream index: {}", track.streamIndex);

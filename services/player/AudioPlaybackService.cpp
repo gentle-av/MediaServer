@@ -3,16 +3,26 @@
 
 AudioPlaybackService::AudioPlaybackService(
     std::unique_ptr<MpvIpcClient> ipcClient)
-    : ipcClient(std::move(ipcClient)) {
-  pollerThread = std::jthread(
-      [this](std::stop_token stopToken) { this->pollerLoop(stopToken); });
-}
+    : ipcClient(std::move(ipcClient)) {}
 
 AudioPlaybackService::~AudioPlaybackService() {
   if (pollerThread.joinable()) {
     pollerThread.request_stop();
     pollerThread.join();
   }
+}
+
+void AudioPlaybackService::ensurePollerStarted() {
+  if (pollerStarted.load(std::memory_order_acquire)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(pollerStartMutex);
+  if (pollerStarted.load(std::memory_order_relaxed)) {
+    return;
+  }
+  pollerThread = std::jthread(
+      [this](std::stop_token stopToken) { this->pollerLoop(stopToken); });
+  pollerStarted.store(true, std::memory_order_release);
 }
 
 void AudioPlaybackService::pollerLoop(std::stop_token stopToken) {
@@ -60,6 +70,7 @@ void AudioPlaybackService::pollerLoop(std::stop_token stopToken) {
 
 void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
                                        int initialIndex) {
+  ensurePollerStarted();
   {
     std::unique_lock lock(serviceMutex);
     currentTracks = std::move(tracks);
@@ -109,85 +120,48 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
 }
 
 void AudioPlaybackService::loadTrackByIndex(int index) {
-  {
-    std::unique_lock lock(serviceMutex);
-    if (index < 0 || index >= static_cast<int>(currentTracks.size())) {
-      return;
-    }
-    currentIndex = index;
-    isPlaying = true;
+  std::unique_lock lock(serviceMutex);
+  if (index < 0 || index >= static_cast<int>(currentTracks.size())) {
+    return;
   }
-  std::thread([this, index]() {
-    ipcClient->startMpvIfNeeded();
-    nlohmann::json cmd;
-    cmd["command"] = nlohmann::json::array({"playlist-play-index", index});
-    ipcClient->sendCommand(cmd.dump());
-    pollerEnabled.store(true);
-  }).detach();
+  currentIndex = index;
+  isPlaying = true;
+  nlohmann::json cmd;
+  cmd["command"] = nlohmann::json::array({"playlist-play-index", index});
+  ipcClient->sendCommand(cmd.dump());
 }
 
 void AudioPlaybackService::togglePause(bool pause) {
-  {
-    std::unique_lock lock(serviceMutex);
-    isPlaying = !pause;
-  }
-  std::thread([this, pause]() {
-    ipcClient->startMpvIfNeeded();
-    nlohmann::json cmd;
-    cmd["command"] = nlohmann::json::array({"set_property", "pause", pause});
-    ipcClient->sendCommand(cmd.dump());
-  }).detach();
+  nlohmann::json cmd;
+  cmd["command"] = nlohmann::json::array({"set_property", "pause", pause});
+  ipcClient->sendCommand(cmd.dump());
 }
 
 void AudioPlaybackService::stop() {
-  {
-    std::unique_lock lock(serviceMutex);
-    currentIndex = -1;
-    isPlaying = false;
-  }
   pollerEnabled.store(false);
-  std::thread([this]() {
-    ipcClient->sendCommand(R"({"command": ["stop"]})");
-  }).detach();
+  nlohmann::json cmd;
+  cmd["command"] = nlohmann::json::array({"stop"});
+  ipcClient->sendCommand(cmd.dump());
+  std::unique_lock lock(serviceMutex);
+  currentIndex = -1;
+  isPlaying = false;
 }
 
 void AudioPlaybackService::seek(double seconds) {
-  std::thread([this, seconds]() {
-    ipcClient->startMpvIfNeeded();
-    nlohmann::json cmd;
-    cmd["command"] = nlohmann::json::array({"seek", seconds, "absolute"});
-    ipcClient->sendCommand(cmd.dump());
-  }).detach();
+  nlohmann::json cmd;
+  cmd["command"] = nlohmann::json::array({"seek", seconds, "absolute"});
+  ipcClient->sendCommand(cmd.dump());
 }
 
 nlohmann::json AudioPlaybackService::getPlaybackState() const {
   std::shared_lock cacheLock(cacheMutex);
-  if (cachedState.is_null() || cachedState.empty()) {
-    nlohmann::json state;
-    std::shared_lock lock(serviceMutex);
-    state["isPlaying"] = false;
-    state["currentTrack"] = "";
-    state["currentIndex"] = currentIndex;
-    state["totalTracks"] = static_cast<int>(currentTracks.size());
-    state["currentTime"] = 0.0;
-    state["duration"] = 0.0;
-    state["progress"] = 0.0;
-    return state;
-  }
   return cachedState;
 }
 
 nlohmann::json AudioPlaybackService::getTimeInfo() const {
   std::shared_lock cacheLock(cacheMutex);
-  nlohmann::json data;
-  if (cachedState.is_null() || cachedState.empty()) {
-    data["currentTime"] = 0.0;
-    data["duration"] = 0.0;
-    data["progress"] = 0.0;
-    return data;
-  }
-  data["currentTime"] = cachedState.value("currentTime", 0.0);
-  data["duration"] = cachedState.value("duration", 0.0);
-  data["progress"] = cachedState.value("progress", 0.0);
-  return data;
+  nlohmann::json result;
+  result["currentTime"] = cachedState.value("currentTime", 0.0);
+  result["duration"] = cachedState.value("duration", 0.0);
+  return result;
 }

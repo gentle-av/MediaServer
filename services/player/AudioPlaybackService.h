@@ -25,6 +25,7 @@ public:
 
 private:
   void pollerLoop(std::stop_token stopToken);
+  void ensurePollerStarted();
   std::unique_ptr<MpvIpcClient> ipcClient;
   std::vector<std::string> currentTracks;
   int currentIndex{-1};
@@ -34,5 +35,7 @@ private:
   mutable nlohmann::json cachedState;
   mutable std::chrono::steady_clock::time_point cachedStateTime;
   std::atomic<bool> pollerEnabled{false};
+  std::atomic<bool> pollerStarted{false};
+  std::mutex pollerStartMutex;
   std::jthread pollerThread;
 };

@@ -2,14 +2,14 @@
 
 #include "AudioOutputSwitcher.h"
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 class AudioOutputService {
 public:
   AudioOutputService();
-  ~AudioOutputService() = default;
-
+  ~AudioOutputService();
   int getVolume() const;
   void setVolume(int percent);
   void adjustVolume(int delta);
@@ -21,5 +21,7 @@ public:
   std::vector<std::string> getAvailableOutputs() const;
 
 private:
-  std::unique_ptr<AudioOutputSwitcher> outputSwitcher;
+  std::unique_ptr<AudioOutputSwitcher> &getSwitcher();
+  mutable std::unique_ptr<AudioOutputSwitcher> outputSwitcher;
+  mutable std::mutex switcherMutex;
 };

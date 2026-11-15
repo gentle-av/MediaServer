@@ -7,12 +7,11 @@
 
 class AlbumArtService {
 public:
-  AlbumArtService(MusicDatabase &db);
+  explicit AlbumArtService(MusicDatabase &db);
   struct AlbumArt {
     std::vector<char> data;
     std::string mimeType;
   };
-
   AlbumArt getAlbumArt(const std::string &filePath);
   AlbumArt getAlbumArtByAlbum(const std::string &album,
                               const std::string &artist = "");
@@ -22,6 +21,6 @@ public:
   MusicDatabase *getDatabase() { return &db; }
 
 private:
-  std::string detectMimeType(const std::vector<char> &data);
+  static std::string detectMimeType(const std::vector<char> &data);
   MusicDatabase &db;
 };

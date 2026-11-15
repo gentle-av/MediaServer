@@ -1,10 +1,23 @@
 #include "AudioOutputService.h"
 #include "../../services/system/AlsaMixer.h"
 #include <iostream>
+#include <mutex>
 
 AudioOutputService::AudioOutputService() {
-  std::cout << "[AudioOutputService::ctor] Сквозная привязка к AlsaMixer"
+  std::cout << "[AudioOutputService::ctor] constructed (lazy switcher)"
             << std::endl;
+}
+
+AudioOutputService::~AudioOutputService() = default;
+
+std::unique_ptr<AudioOutputSwitcher> &AudioOutputService::getSwitcher() {
+  if (!outputSwitcher) {
+    std::lock_guard<std::mutex> lock(switcherMutex);
+    if (!outputSwitcher) {
+      outputSwitcher = std::make_unique<AudioOutputSwitcher>();
+    }
+  }
+  return outputSwitcher;
 }
 
 int AudioOutputService::getVolume() const {
@@ -24,27 +37,33 @@ void AudioOutputService::adjustVolume(int delta) {
 }
 
 void AudioOutputService::toggleMute() { AlsaMixer::getInstance().toggleMute(); }
+
 bool AudioOutputService::isMuted() const {
   return AlsaMixer::getInstance().isMuted();
 }
 
 bool AudioOutputService::switchToSpeakers() {
-  std::cout << "[AudioOutputService] Переключение на Speakers через ALSA"
+  std::cout << "[AudioOutputService] Switching to Speakers via ALSA"
             << std::endl;
-  return AlsaMixer::getInstance().switchToSpeakers();
+  return getSwitcher()->switchToSpeakers();
 }
 
 bool AudioOutputService::switchToHeadphones() {
-  std::cout << "[AudioOutputService] Переключение на Headphones через ALSA"
+  std::cout << "[AudioOutputService] Switching to Headphones via ALSA"
             << std::endl;
-  return AlsaMixer::getInstance().switchToHeadphones();
+  return getSwitcher()->switchToHeadphones();
 }
 
 std::string AudioOutputService::getCurrentOutput() const {
-  std::cout << AlsaMixer::getInstance().getCurrentOutput() << '\n';
-  return AlsaMixer::getInstance().getCurrentOutput();
+  if (!outputSwitcher) {
+    return "default";
+  }
+  return outputSwitcher->getCurrentOutput();
 }
 
 std::vector<std::string> AudioOutputService::getAvailableOutputs() const {
-  return AlsaMixer::getInstance().getAvailableOutputs();
+  if (!outputSwitcher) {
+    return {};
+  }
+  return outputSwitcher->getAvailableOutputs();
 }

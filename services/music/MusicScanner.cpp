@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <unordered_set>
-
 namespace fs = std::filesystem;
 
 MusicScanner::MusicScanner(MusicDatabase &db, MetadataCache &cache,
@@ -77,23 +76,28 @@ bool MusicScanner::shouldProcessFile(const std::string &path,
 }
 
 void MusicScanner::scanNewFiles(bool skipExistingInDb) {
-  if (status.inProgress) {
+  if (status.inProgress.exchange(true)) {
     return;
   }
+  status.reset();
+  status.inProgress = true;
+  status.startTime = std::chrono::steady_clock::now();
+  status.lastScanTime = status.startTime;
   std::thread([this, skipExistingInDb]() {
-    std::lock_guard<std::mutex> lock(mutex);
-    auto existingFiles = db.getAllFilePaths();
-    std::unordered_set<std::string> existingSet(existingFiles.begin(),
-                                                existingFiles.end());
-    auto musicFiles = scanMusicDirectory();
-    status.totalFiles = static_cast<int>(musicFiles.size());
-    status.processedFiles = 0;
-    for (const auto &path : musicFiles) {
-      if (shouldProcessFile(path, skipExistingInDb)) {
-        processFile(path, true);
+    try {
+      auto musicFiles = scanMusicDirectory();
+      status.totalFiles = static_cast<int>(musicFiles.size());
+      status.processedFiles = 0;
+      for (const auto &path : musicFiles) {
+        if (shouldProcessFile(path, skipExistingInDb)) {
+          processFile(path, true);
+        }
+        status.processedFiles++;
       }
-      status.processedFiles++;
+    } catch (...) {
+      status.errorCount++;
     }
+    status.inProgress = false;
   }).detach();
 }
 
@@ -108,7 +112,7 @@ void MusicScanner::removeMissingFiles() {
 }
 
 void MusicScanner::forceRescan(std::function<void()> onComplete) {
-  if (status.inProgress) {
+  if (status.inProgress.exchange(true)) {
     if (onComplete)
       onComplete();
     return;
@@ -125,7 +129,6 @@ void MusicScanner::doRescan(std::function<void()> onComplete) {
   status.startTime = std::chrono::steady_clock::now();
   status.lastScanTime = status.startTime;
   rescanThread = std::make_unique<std::thread>([this, onComplete]() {
-    std::lock_guard<std::mutex> lock(mutex);
     try {
       auto oldAlbums = db.getAlbumsRaw();
       status.oldAlbumsCount = static_cast<int>(oldAlbums.size());

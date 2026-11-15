@@ -208,7 +208,6 @@ void Profiler::findIndexFile() {
     throw std::runtime_error("Could not find index.html");
   }
   config.indexPath = foundPath.string();
-  validateIndexFile();
   std::cout << "Found index.html at: " << config.indexPath << '\n';
 }
 
