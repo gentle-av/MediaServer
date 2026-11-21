@@ -10,6 +10,7 @@ bool PlaylistManager::playPlaylist(const Playlist &playlist) {
     std::cerr << "[PlaylistManager] Cannot play empty playlist" << std::endl;
     return false;
   }
+  stop();
   currentPlaylist = tracks;
   currentIndex = 0;
   if (shuffled && currentPlaylist.size() > 1) {
@@ -26,6 +27,7 @@ bool PlaylistManager::playPlaylist(Playlist &&playlist) {
     std::cerr << "[PlaylistManager] Cannot play empty playlist" << std::endl;
     return false;
   }
+  stop();
   currentPlaylist = std::move(tracks);
   currentIndex = 0;
   if (shuffled && currentPlaylist.size() > 1) {
@@ -41,6 +43,7 @@ bool PlaylistManager::playTracks(const std::vector<MusicMetadata> &tracks) {
     std::cerr << "[PlaylistManager] Cannot play empty track list" << std::endl;
     return false;
   }
+  stop();
   currentPlaylist = tracks;
   currentIndex = 0;
   if (shuffled && currentPlaylist.size() > 1) {
@@ -56,6 +59,7 @@ bool PlaylistManager::playTracks(std::vector<MusicMetadata> &&tracks) {
     std::cerr << "[PlaylistManager] Cannot play empty track list" << std::endl;
     return false;
   }
+  stop();
   currentPlaylist = std::move(tracks);
   currentIndex = 0;
   if (shuffled && currentPlaylist.size() > 1) {
@@ -71,6 +75,7 @@ bool PlaylistManager::playFilePaths(const std::vector<std::string> &paths) {
     std::cerr << "[PlaylistManager] Cannot play empty file list" << std::endl;
     return false;
   }
+  stop();
   currentPlaylist.clear();
   currentPlaylist.reserve(paths.size());
   for (const auto &path : paths) {
@@ -99,6 +104,9 @@ bool PlaylistManager::loadTrack(int index) {
       videoControl.handleOpen(track.filePath, activeSocket, true);
   bool success = response.get("success", false).asBool();
   if (success) {
+    if (response.isMember("socket") && response["socket"].isString()) {
+      activeSocket = response["socket"].asString();
+    }
     std::cout << "[PlaylistManager] Playing track " << index + 1 << "/"
               << currentPlaylist.size() << ": "
               << (track.title.empty() ? track.filePath : track.title)
@@ -133,7 +141,11 @@ void PlaylistManager::togglePause() {
 }
 
 void PlaylistManager::stop() {
-  videoControl.handleClose(activeSocket);
+  if (!activeSocket.empty()) {
+    videoControl.handleClose(activeSocket);
+    activeSocket.clear();
+  }
+  currentPlaylist.clear();
   currentIndex = -1;
 }
 
