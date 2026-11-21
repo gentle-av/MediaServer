@@ -158,21 +158,17 @@ bool Fb2MetadataExtractor::extractFull(const std::string &filePath,
   size_t bodyPos = utf8Xml.find("<body>");
   std::string titleInfo =
       (bodyPos != std::string::npos) ? utf8Xml.substr(0, bodyPos) : utf8Xml;
-
   book.title = extractTagContent(titleInfo, "book-title");
   book.author = extractTagContent(titleInfo, "author");
-
-  std::regex uuidRegex(R"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+  std::regex uuidRegex(
+      R"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
   book.author = std::regex_replace(book.author, uuidRegex, "");
-
   std::regex urlRegex(R"(https?://[^\s]+|www\.[^\s]+)");
   book.author = std::regex_replace(book.author, urlRegex, "");
-
   size_t unknownPos = book.author.find("Неизвестный автор");
   if (unknownPos != std::string::npos && book.author.length() > 17) {
     book.author = book.author.substr(0, unknownPos);
   }
-
   std::regex extraSpaces(R"(\s+)");
   book.author = std::regex_replace(book.author, extraSpaces, " ");
   if (!book.author.empty() && book.author.front() == ' ') {
@@ -181,11 +177,9 @@ bool Fb2MetadataExtractor::extractFull(const std::string &filePath,
   if (!book.author.empty() && book.author.back() == ' ') {
     book.author.pop_back();
   }
-
   if (book.author.empty()) {
     book.author = "Unknown";
   }
-
   book.genre = extractTagContent(titleInfo, "genre");
   book.language = extractTagContent(titleInfo, "lang");
   std::regex seqRegex(
@@ -196,23 +190,6 @@ bool Fb2MetadataExtractor::extractFull(const std::string &filePath,
     try {
       book.sequenceNumber = std::stoi(seqMatch[2].str());
     } catch (...) {
-    }
-  }
-  std::regex coverLinkRegex(
-      "<coverpage>[\\s\\S]*?<image[^>]*l:href=\"#([^\"]+)\"");
-  std::smatch coverMatch;
-  if (std::regex_search(utf8Xml, coverMatch, coverLinkRegex)) {
-    std::string coverId = coverMatch[1].str();
-    std::regex binaryRegex(
-        "<binary[^>]*id=\"" + coverId +
-        "\"[^>]*content-type=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</binary>");
-    std::smatch binMatch;
-    if (std::regex_search(utf8Xml, binMatch, binaryRegex)) {
-      book.coverMime = binMatch[1].str();
-      std::string b64Data = binMatch[2].str();
-      b64Data.erase(std::remove_if(b64Data.begin(), b64Data.end(), ::isspace),
-                    b64Data.end());
-      book.coverData = decodeBase64(b64Data);
     }
   }
   book.filePath = filePath;

@@ -71,6 +71,7 @@ void AudioPlaybackService::pollerLoop(std::stop_token stopToken) {
 void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
                                        int initialIndex) {
   ensurePollerStarted();
+  const uint64_t gen = ++playlistGeneration;
   {
     std::unique_lock lock(serviceMutex);
     currentTracks = std::move(tracks);
@@ -81,18 +82,24 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
       return;
     }
   }
-  std::thread([this, initialIndex]() {
+  std::thread([this, initialIndex, gen]() {
+    if (playlistGeneration.load() != gen) {
+      return;
+    }
     std::vector<std::string> localTracks;
     {
       std::shared_lock lock(serviceMutex);
       localTracks = currentTracks;
     }
-    if (localTracks.empty()) {
+    if (localTracks.empty() || playlistGeneration.load() != gen) {
       return;
     }
     ipcClient->startMpvIfNeeded();
     ipcClient->sendCommand(R"({"command": ["playlist-clear"]})");
     for (size_t i = 0; i < localTracks.size(); ++i) {
+      if (playlistGeneration.load() != gen) {
+        return;
+      }
       nlohmann::json item;
       if (i == 0) {
         item["command"] =
@@ -103,11 +110,16 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
       }
       ipcClient->sendCommand(item.dump());
     }
+    if (playlistGeneration.load() != gen) {
+      return;
+    }
     if (initialIndex >= 0 &&
         initialIndex < static_cast<int>(localTracks.size())) {
-      std::unique_lock lock(serviceMutex);
-      currentIndex = initialIndex;
-      isPlaying = true;
+      {
+        std::unique_lock lock(serviceMutex);
+        currentIndex = initialIndex;
+        isPlaying = true;
+      }
       if (initialIndex > 0) {
         nlohmann::json playCmd;
         playCmd["command"] =
@@ -120,12 +132,14 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
 }
 
 void AudioPlaybackService::loadTrackByIndex(int index) {
-  std::unique_lock lock(serviceMutex);
-  if (index < 0 || index >= static_cast<int>(currentTracks.size())) {
-    return;
+  {
+    std::unique_lock lock(serviceMutex);
+    if (index < 0 || index >= static_cast<int>(currentTracks.size())) {
+      return;
+    }
+    currentIndex = index;
+    isPlaying = true;
   }
-  currentIndex = index;
-  isPlaying = true;
   nlohmann::json cmd;
   cmd["command"] = nlohmann::json::array({"playlist-play-index", index});
   ipcClient->sendCommand(cmd.dump());

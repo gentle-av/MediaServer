@@ -26,6 +26,7 @@ public:
 private:
   void pollerLoop(std::stop_token stopToken);
   void ensurePollerStarted();
+  std::atomic<uint64_t> playlistGeneration{0};
   std::unique_ptr<MpvIpcClient> ipcClient;
   std::vector<std::string> currentTracks;
   int currentIndex{-1};
