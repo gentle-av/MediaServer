@@ -5,7 +5,6 @@
 #include <atomic>
 #include <memory>
 #include <thread>
-
 class MusicDatabase;
 class PlaylistDatabase;
 class MusicRepository;
@@ -30,6 +29,7 @@ class BookmarkController;
 class BookRepository;
 class BookScanController;
 class AuthorInfoController;
+class BookTocController;
 
 class MediaServerCore {
 public:
@@ -49,7 +49,6 @@ private:
   bool initializeControllers();
   bool startServer();
   void runMainLoop();
-
   std::unique_ptr<Profiler> profiler;
   ProfileConfig config;
   std::shared_ptr<MusicDatabase> musicDb;
@@ -76,6 +75,7 @@ private:
   std::unique_ptr<BookmarkController> bookmarkController;
   std::shared_ptr<BookRepository> bookRepo;
   std::unique_ptr<BookScanController> bookScanController;
+  std::unique_ptr<BookTocController> bookTocController;
   std::unique_ptr<AuthorInfoController> authorInfoController;
   std::atomic<bool> running{true};
   std::jthread mainLoopThread;

@@ -4,6 +4,7 @@
 #include "controllers/books/AuthorInfoController.h"
 #include "controllers/books/BookController.h"
 #include "controllers/books/BookScanController.h"
+#include "controllers/books/BookTocController.h"
 #include "controllers/books/BookmarkController.h"
 #include "controllers/music/MusicLibraryController.h"
 #include "controllers/music/MusicMetadataController.h"
@@ -197,6 +198,8 @@ bool MediaServerCore::initializeControllers() {
   bookScanController = std::make_unique<BookScanController>(
       *app, *bookRepo, config.booksDirectory);
   bookScanController->register_routes();
+  bookTocController = std::make_unique<BookTocController>(*app, bookService);
+  bookTocController->register_routes();
   std::string authorMetaPath;
   const char *envMeta = std::getenv("BOOKS_AUTHOR_META");
   if (envMeta && *envMeta) {

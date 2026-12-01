@@ -20,7 +20,7 @@ StringHttpResponse
 BookTocController::handleGetBookToc(const StringHttpRequest &req) {
   StringHttpResponse res;
   try {
-    std::string path = StringHttpRequest::urlDecode(req.getQuery("path"));
+    std::string path = req.getQuery("path");
     if (path.empty()) {
       auto body = req.getBodyString();
       if (!body.empty()) {

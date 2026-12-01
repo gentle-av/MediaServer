@@ -211,6 +211,7 @@ target_link_libraries(MediaServerCore
     BookScanner
     BookRepository
     BookScanController
+    BookTocController
     ${commonLibs}
 )
 
@@ -232,7 +233,7 @@ install(TARGETS
     AlbumArtController AlbumManagementController MonitorController MediaServerCore WpVolumeControl
     Fb2MetadataExtractor BookmarkController BookController BookService BookDatabase
     BookScanner BookRepository BookScanController AuthorInfoController BookContentService Fb2Parser
-    BookTocService
+    BookTocService BookTocController
     LIBRARY DESTINATION lib/media-explorer/
 )
 
