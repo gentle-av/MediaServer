@@ -1,9 +1,10 @@
 #include "BookScanner.h"
+#include "BookContentService.h"
+#include "BookTocService.h"
 #include "Fb2MetadataExtractor.h"
 #include <algorithm>
 #include <filesystem>
 #include <unordered_set>
-
 namespace fs = std::filesystem;
 
 BookScanner::BookScanner(BookDatabase &db, const std::string &booksDir)
@@ -46,6 +47,12 @@ bool BookScanner::shouldProcessFile(const std::string &path,
 void BookScanner::processFile(const std::string &path, bool addToDb) {
   Book book;
   if (Fb2MetadataExtractor::extractFull(path, book)) {
+    auto &tocService = BookTocService::getInstance();
+    auto toc = tocService.extractTocFromFile(path);
+    if (!toc.empty()) {
+      book.tocJson = tocService.serializeToc(toc);
+    }
+    BookContentService::getInstance().invalidateCache(path);
     if (addToDb && db.addBook(book)) {
       status.addedFiles++;
     }

@@ -24,6 +24,8 @@ private:
   StringHttpResponse handleGetBooksByAuthor(const StringHttpRequest &req);
   StringHttpResponse handleListBooks(const StringHttpRequest &req);
   StringHttpResponse handleGetBookContent(const StringHttpRequest &req);
+  StringHttpResponse handleGetBookToc(const StringHttpRequest &req);
+  StringHttpResponse handleRefreshBookToc(const StringHttpRequest &req);
   StringHttpResponse handleGetBookMeta(const StringHttpRequest &req);
   StringHttpResponse handleSaveProgress(const StringHttpRequest &req);
   StringHttpResponse handleGetProgress(const StringHttpRequest &req);

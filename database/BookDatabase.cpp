@@ -1,5 +1,4 @@
 #include "BookDatabase.h"
-#include <iostream>
 #include <mutex>
 #include <sqlite3.h>
 
@@ -11,31 +10,36 @@ public:
     if (db)
       sqlite3_close(db);
   }
-
   bool init() {
     if (sqlite3_open(dbPath_.c_str(), &db) != SQLITE_OK)
       return false;
     sqlite3_exec(db, "PRAGMA encoding = \"UTF-8\";", nullptr, nullptr, nullptr);
     const char *schema = R"(
-            CREATE TABLE IF NOT EXISTS books (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                file_path TEXT UNIQUE NOT NULL,
-                title TEXT, author TEXT, genre TEXT, lang TEXT,
-                sequence TEXT, seq_number INTEGER,
-                cover_data BLOB, cover_mime TEXT,
-                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS bookmarks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                book_path TEXT NOT NULL,
-                position REAL NOT NULL,
-                progress_text TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY(book_path) REFERENCES books(file_path) ON DELETE CASCADE
-            );
-            CREATE INDEX IF NOT EXISTS idx_bookmarks_path ON bookmarks(book_path);
-        )";
+    CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_path TEXT UNIQUE NOT NULL,
+    title TEXT, author TEXT, genre TEXT, lang TEXT,
+    sequence TEXT, seq_number INTEGER,
+    cover_data BLOB, cover_mime TEXT,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS book_toc (
+    book_path TEXT PRIMARY KEY,
+    toc_json TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(book_path) REFERENCES books(file_path) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_path TEXT NOT NULL,
+    position REAL NOT NULL,
+    progress_text TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(book_path) REFERENCES books(file_path) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_bookmarks_path ON bookmarks(book_path);
+    )";
     char *err = nullptr;
     if (sqlite3_exec(db, schema, nullptr, nullptr, &err) != SQLITE_OK) {
       sqlite3_free(err);
@@ -81,6 +85,21 @@ bool BookDatabase::addBook(const Book &book) {
     }
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
     sqlite3_finalize(stmt);
+    if (ok && !book.tocJson.empty()) {
+      const char *tocSql =
+          "INSERT OR REPLACE INTO book_toc (book_path, toc_json, updated_at) "
+          "VALUES (?, ?, CURRENT_TIMESTAMP)";
+      sqlite3_stmt *tocStmt;
+      if (sqlite3_prepare_v2(pImpl->getDb(), tocSql, -1, &tocStmt, nullptr) ==
+          SQLITE_OK) {
+        sqlite3_bind_text(tocStmt, 1, book.filePath.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_bind_text(tocStmt, 2, book.tocJson.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_step(tocStmt);
+        sqlite3_finalize(tocStmt);
+      }
+    }
     return ok;
   }
   return false;
@@ -190,13 +209,61 @@ std::vector<char> BookDatabase::getBookCover(const std::string &filePath) {
   return data;
 }
 
-bool BookDatabase::saveBookmark(const Bookmark &bm) {
+bool BookDatabase::saveBookToc(const std::string &filePath,
+                               const std::string &tocJson) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql =
-      "INSERT INTO bookmarks (book_path, position, progress_text, updated_at) "
-      "VALUES (?, ?, ?, CURRENT_TIMESTAMP) "
-      "ON CONFLICT(id) DO UPDATE SET position=excluded.position, "
-      "progress_text=excluded.progress_text, updated_at=CURRENT_TIMESTAMP";
+      "INSERT OR REPLACE INTO book_toc (book_path, toc_json, updated_at) "
+      "VALUES (?, ?, CURRENT_TIMESTAMP)";
+  sqlite3_stmt *stmt;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, tocJson.c_str(), -1, SQLITE_TRANSIENT);
+    bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+    return ok;
+  }
+  return false;
+}
+
+std::string BookDatabase::getBookToc(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  std::string tocJson;
+  const char *sql = "SELECT toc_json FROM book_toc WHERE book_path = ?";
+  sqlite3_stmt *stmt;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+      const char *t =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+      if (t) {
+        tocJson = t;
+      }
+    }
+    sqlite3_finalize(stmt);
+  }
+  return tocJson;
+}
+
+bool BookDatabase::hasBookToc(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  const char *sql =
+      "SELECT 1 FROM book_toc WHERE book_path = ? AND LENGTH(toc_json) > 0";
+  sqlite3_stmt *stmt;
+  bool found = false;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
+    found = (sqlite3_step(stmt) == SQLITE_ROW);
+    sqlite3_finalize(stmt);
+  }
+  return found;
+}
+
+bool BookDatabase::saveBookmark(const Bookmark &bm) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sqlInsert = "INSERT INTO bookmarks (book_path, position, "
                           "progress_text) VALUES (?, ?, ?)";
   sqlite3_stmt *stmt;
@@ -211,7 +278,6 @@ bool BookDatabase::saveBookmark(const Bookmark &bm) {
   }
   return false;
 }
-
 std::vector<Bookmark> BookDatabase::getBookmarks(const std::string &bookPath) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::vector<Bookmark> bms;
@@ -240,7 +306,6 @@ std::vector<Bookmark> BookDatabase::getBookmarks(const std::string &bookPath) {
   }
   return bms;
 }
-
 bool BookDatabase::removeBookmark(int bookmarkId) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "DELETE FROM bookmarks WHERE id = ?";
@@ -254,7 +319,6 @@ bool BookDatabase::removeBookmark(int bookmarkId) {
   }
   return false;
 }
-
 std::vector<std::string> BookDatabase::getAllBookPaths() {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::vector<std::string> paths;
@@ -272,7 +336,6 @@ std::vector<std::string> BookDatabase::getAllBookPaths() {
   }
   return paths;
 }
-
 bool BookDatabase::addBooksBatch(const std::vector<Book> &books) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   char *err = nullptr;
@@ -284,12 +347,17 @@ bool BookDatabase::addBooksBatch(const std::vector<Book> &books) {
   const char *sql = "INSERT OR REPLACE INTO books (file_path, title, author, "
                     "genre, lang, sequence, seq_number, cover_data, "
                     "cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-  sqlite3_stmt *stmt;
+  const char *tocSql =
+      "INSERT OR REPLACE INTO book_toc (book_path, toc_json, updated_at) "
+      "VALUES (?, ?, CURRENT_TIMESTAMP)";
+  sqlite3_stmt *stmt = nullptr;
+  sqlite3_stmt *tocStmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) !=
       SQLITE_OK) {
     sqlite3_exec(pImpl->getDb(), "ROLLBACK", nullptr, nullptr, nullptr);
     return false;
   }
+  sqlite3_prepare_v2(pImpl->getDb(), tocSql, -1, &tocStmt, nullptr);
   bool success = true;
   for (const auto &book : books) {
     sqlite3_reset(stmt);
@@ -312,8 +380,17 @@ bool BookDatabase::addBooksBatch(const std::vector<Book> &books) {
       success = false;
       break;
     }
+    if (tocStmt && !book.tocJson.empty()) {
+      sqlite3_reset(tocStmt);
+      sqlite3_bind_text(tocStmt, 1, book.filePath.c_str(), -1,
+                        SQLITE_TRANSIENT);
+      sqlite3_bind_text(tocStmt, 2, book.tocJson.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_step(tocStmt);
+    }
   }
   sqlite3_finalize(stmt);
+  if (tocStmt)
+    sqlite3_finalize(tocStmt);
   if (success) {
     sqlite3_exec(pImpl->getDb(), "COMMIT", nullptr, nullptr, nullptr);
   } else {
@@ -321,7 +398,6 @@ bool BookDatabase::addBooksBatch(const std::vector<Book> &books) {
   }
   return success;
 }
-
 bool BookDatabase::hasBookCover(const std::string &filePath) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "SELECT 1 FROM books WHERE file_path = ? AND cover_data IS "

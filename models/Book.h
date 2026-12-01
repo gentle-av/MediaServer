@@ -14,4 +14,5 @@ struct Book {
   int sequenceNumber = 0;
   std::vector<char> coverData;
   std::string coverMime;
+  std::string tocJson;
 };
