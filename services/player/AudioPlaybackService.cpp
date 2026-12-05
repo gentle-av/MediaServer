@@ -31,12 +31,20 @@ void AudioPlaybackService::pollerLoop(std::stop_token stopToken) {
       std::this_thread::sleep_for(std::chrono::milliseconds(250));
       continue;
     }
+    int mpvPos =
+        static_cast<int>(ipcClient->parseResponseValue(ipcClient->sendCommand(
+            R"({"command": ["get_property", "playlist-pos"]})")));
     nlohmann::json snapshot;
     {
-      std::shared_lock lock(serviceMutex);
+      std::unique_lock lock(serviceMutex);
       if (currentTracks.empty()) {
+        lock.unlock();
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         continue;
+      }
+      if (mpvPos >= 0 && mpvPos < static_cast<int>(currentTracks.size()) &&
+          mpvPos != currentIndex) {
+        currentIndex = mpvPos;
       }
       snapshot["currentIndex"] = currentIndex;
       snapshot["totalTracks"] = static_cast<int>(currentTracks.size());
