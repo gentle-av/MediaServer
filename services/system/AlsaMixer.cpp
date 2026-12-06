@@ -30,7 +30,7 @@ bool AlsaMixer::init() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+  if (snd_mixer_attach(handle, "default") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -108,7 +108,39 @@ int AlsaMixer::parseVolumeFromOutput(const std::string &output) {
   return -1;
 }
 
-int AlsaMixer::getVolume() { return currentVolume; }
+int AlsaMixer::getVolume() {
+  std::lock_guard<std::recursive_mutex> lock(mutex);
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return currentVolume;
+  }
+  if (snd_mixer_attach(handle, "default") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return currentVolume;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, controlName.c_str());
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  if (elem) {
+    long minVal = 0;
+    long maxVal = 0;
+    long curVal = 0;
+    snd_mixer_selem_get_playback_volume_range(elem, &minVal, &maxVal);
+    if (snd_mixer_selem_get_playback_volume(elem, SND_MIXER_SCHN_FRONT_LEFT,
+                                            &curVal) >= 0 &&
+        maxVal > minVal) {
+      currentVolume =
+          static_cast<int>(((curVal - minVal) * 100 + (maxVal - minVal) / 2) /
+                           (maxVal - minVal));
+    }
+  }
+  snd_mixer_close(handle);
+  return currentVolume;
+}
 
 bool AlsaMixer::setVolume(int percent) {
   std::lock_guard<std::recursive_mutex> lock(mutex);
@@ -125,7 +157,7 @@ bool AlsaMixer::setVolume(int percent) {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+  if (snd_mixer_attach(handle, "default") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -176,7 +208,7 @@ bool AlsaMixer::toggleMute() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+  if (snd_mixer_attach(handle, "default") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -199,7 +231,33 @@ bool AlsaMixer::toggleMute() {
   return ok;
 }
 
-bool AlsaMixer::isMuted() { return muted; }
+bool AlsaMixer::isMuted() {
+  std::lock_guard<std::recursive_mutex> lock(mutex);
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return muted;
+  }
+  if (snd_mixer_attach(handle, "default") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return muted;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, controlName.c_str());
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  if (elem) {
+    int sw = 1;
+    if (snd_mixer_selem_get_playback_switch(elem, SND_MIXER_SCHN_FRONT_LEFT,
+                                            &sw) >= 0) {
+      muted = (sw == 0);
+    }
+  }
+  snd_mixer_close(handle);
+  return muted;
+}
 
 std::string AlsaMixer::getControlName() { return controlName; }
 
@@ -212,7 +270,7 @@ bool AlsaMixer::switchToSpeakers() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+  if (snd_mixer_attach(handle, "default") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -244,7 +302,7 @@ bool AlsaMixer::switchToHeadphones() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+  if (snd_mixer_attach(handle, "default") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -267,7 +325,33 @@ bool AlsaMixer::switchToHeadphones() {
   return ok;
 }
 
-std::string AlsaMixer::getCurrentOutput() { return currentOutput; }
+std::string AlsaMixer::getCurrentOutput() {
+  std::lock_guard<std::recursive_mutex> lock(mutex);
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return currentOutput;
+  }
+  if (snd_mixer_attach(handle, "default") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return currentOutput;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, "Analog Output");
+  snd_mixer_elem_t *outElem = snd_mixer_find_selem(handle, sid);
+  if (outElem && snd_mixer_selem_is_enumerated(outElem)) {
+    unsigned int idx = 0;
+    if (snd_mixer_selem_get_enum_item(outElem, SND_MIXER_SCHN_FRONT_LEFT,
+                                      &idx) >= 0) {
+      currentOutput = (idx == 0) ? "speakers" : "headphones";
+    }
+  }
+  snd_mixer_close(handle);
+  return currentOutput;
+}
 
 std::vector<std::string> AlsaMixer::getAvailableOutputs() {
   return availableOutputs;
