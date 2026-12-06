@@ -85,7 +85,7 @@ bool PlaylistDatabase::savePlaylist(const std::string &playlistName,
   const char *playlistSql =
       "INSERT OR REPLACE INTO playlists (playlist_name, current_index, "
       "updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), playlistSql, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     sqlite3_bind_text(statementHandle, 1, playlistName.c_str(), -1,
@@ -95,6 +95,7 @@ bool PlaylistDatabase::savePlaylist(const std::string &playlistName,
       isSuccess = false;
     }
     sqlite3_finalize(statementHandle);
+    statementHandle = nullptr;
   } else {
     isSuccess = false;
   }
@@ -109,6 +110,7 @@ bool PlaylistDatabase::savePlaylist(const std::string &playlistName,
         isSuccess = false;
       }
       sqlite3_finalize(statementHandle);
+      statementHandle = nullptr;
     } else {
       isSuccess = false;
     }
@@ -145,6 +147,7 @@ bool PlaylistDatabase::savePlaylist(const std::string &playlistName,
         sqlite3_reset(statementHandle);
       }
       sqlite3_finalize(statementHandle);
+      statementHandle = nullptr;
     } else {
       isSuccess = false;
     }

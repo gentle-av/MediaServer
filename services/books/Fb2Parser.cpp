@@ -385,46 +385,36 @@ std::vector<Fb2Parser::SectionRange>
 Fb2Parser::findSections(std::string_view xml, size_t bodyStart,
                         size_t bodyEnd) {
   std::vector<SectionRange> result;
-  size_t searchPos = bodyStart;
-  while (searchPos < bodyEnd) {
-    size_t sectionStart = xml.find("<section", searchPos);
-    if (sectionStart == std::string_view::npos || sectionStart >= bodyEnd)
+  size_t pos = bodyStart;
+  int depth = 0;
+  size_t currentTopStart = std::string_view::npos;
+  while (pos < bodyEnd) {
+    size_t lt = xml.find('<', pos);
+    if (lt == std::string_view::npos || lt >= bodyEnd) {
       break;
-    size_t tagEnd = xml.find('>', sectionStart);
-    if (tagEnd == std::string_view::npos)
+    }
+    TagSpan tag = readTag(xml, lt);
+    if (tag.end > bodyEnd) {
       break;
-    int depth = 1;
-    size_t pos = tagEnd + 1;
-    size_t sectionEnd = std::string_view::npos;
-    while (pos < bodyEnd && depth > 0) {
-      size_t nextOpen = xml.find("<section", pos);
-      size_t nextClose = xml.find("</section>", pos);
-      if (nextClose == std::string_view::npos || nextClose >= bodyEnd) {
-        if (nextOpen != std::string_view::npos && nextOpen < bodyEnd) {
-          depth++;
-          pos = xml.find('>', nextOpen) + 1;
-          continue;
-        }
-        sectionEnd = bodyEnd;
-        break;
-      }
-      if (nextOpen != std::string_view::npos && nextOpen < nextClose &&
-          nextOpen < bodyEnd) {
-        depth++;
-        pos = xml.find('>', nextOpen) + 1;
-      } else {
-        depth--;
+    }
+    if (tag.name == "section" && !tag.selfClosing) {
+      if (!tag.closing) {
         if (depth == 0) {
-          sectionEnd = nextClose + 10;
-          break;
+          currentTopStart = tag.start;
         }
-        pos = nextClose + 10;
+        ++depth;
+      } else if (depth > 0) {
+        --depth;
+        if (depth == 0 && currentTopStart != std::string_view::npos) {
+          result.push_back({currentTopStart, tag.end});
+          currentTopStart = std::string_view::npos;
+        }
       }
     }
-    if (sectionEnd == std::string_view::npos || sectionEnd > bodyEnd)
-      sectionEnd = bodyEnd;
-    result.push_back({sectionStart, sectionEnd});
-    searchPos = sectionEnd;
+    pos = tag.end;
+  }
+  if (depth > 0 && currentTopStart != std::string_view::npos) {
+    result.push_back({currentTopStart, bodyEnd});
   }
   return result;
 }

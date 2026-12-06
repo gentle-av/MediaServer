@@ -65,7 +65,7 @@ bool MusicDatabase::addFile(const std::string &filePath,
   const char *sqlQuery =
       "INSERT OR REPLACE INTO music_files (file_path, title, artist, album, "
       "duration, track, year, genre) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     sqlite3_bind_text(statementHandle, 1, filePath.c_str(), -1,
@@ -85,7 +85,9 @@ bool MusicDatabase::addFile(const std::string &filePath,
     sqlite3_finalize(statementHandle);
     return isInserted;
   }
-  sqlite3_finalize(statementHandle);
+  if (statementHandle) {
+    sqlite3_finalize(statementHandle);
+  }
   return false;
 }
 
@@ -109,13 +111,15 @@ bool MusicDatabase::removeFile(const std::string &filePath) {
 bool MusicDatabase::fileExists(const std::string &filePath) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sqlQuery = "SELECT 1 FROM music_files WHERE file_path = ?";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   bool isFound = false;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     sqlite3_bind_text(statementHandle, 1, filePath.c_str(), -1,
                       SQLITE_TRANSIENT);
     isFound = (sqlite3_step(statementHandle) == SQLITE_ROW);
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return isFound;
@@ -127,7 +131,7 @@ bool MusicDatabase::getMetadata(const std::string &filePath,
   const char *sqlQuery =
       "SELECT file_path, title, artist, album, duration, track, "
       "year, genre FROM music_files WHERE file_path = ?";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     sqlite3_bind_text(statementHandle, 1, filePath.c_str(), -1,
@@ -155,7 +159,9 @@ bool MusicDatabase::getMetadata(const std::string &filePath,
       return true;
     }
   }
-  sqlite3_finalize(statementHandle);
+  if (statementHandle) {
+    sqlite3_finalize(statementHandle);
+  }
   return false;
 }
 
@@ -163,7 +169,7 @@ std::vector<std::string> MusicDatabase::getAllFilePaths() {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::vector<std::string> filePaths;
   const char *sqlQuery = "SELECT file_path FROM music_files";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     while (sqlite3_step(statementHandle) == SQLITE_ROW) {
@@ -173,6 +179,8 @@ std::vector<std::string> MusicDatabase::getAllFilePaths() {
         filePaths.push_back(filePathText);
       }
     }
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return filePaths;
@@ -249,7 +257,7 @@ MusicDatabase::getTracksByArtistRaw(const std::string &artistName) {
   const char *sqlQuery =
       "SELECT file_path, title, artist, album, duration, track, year, genre "
       "FROM music_files WHERE artist = ? ORDER BY album, track";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     sqlite3_bind_text(statementHandle, 1, artistName.c_str(), -1,
@@ -282,6 +290,8 @@ MusicDatabase::getTracksByArtistRaw(const std::string &artistName) {
       metadata.track = sqlite3_column_int(statementHandle, 5);
       metadata.year = sqlite3_column_int(statementHandle, 6);
     }
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return tracks;
@@ -357,7 +367,7 @@ MusicDatabase::getAlbumsRaw(const std::string &artistFilter) {
     sqlQuery += " AND artist = ?";
   }
   sqlQuery += " GROUP BY album, artist ORDER BY artist, album";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery.c_str(), -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     if (!artistFilter.empty()) {
@@ -374,6 +384,8 @@ MusicDatabase::getAlbumsRaw(const std::string &artistFilter) {
       std::string year = std::to_string(sqlite3_column_int(statementHandle, 2));
       albums.emplace_back(album, artist, year);
     }
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return albums;
@@ -429,7 +441,7 @@ std::vector<std::string> MusicDatabase::getArtistsRaw() {
   const char *sqlQuery =
       "SELECT DISTINCT artist FROM music_files WHERE artist != "
       "'' AND artist != 'Unknown' ORDER BY artist";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
     while (sqlite3_step(statementHandle) == SQLITE_ROW) {
@@ -439,6 +451,8 @@ std::vector<std::string> MusicDatabase::getArtistsRaw() {
         artists.push_back(artistText);
       }
     }
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return artists;
@@ -448,7 +462,7 @@ int MusicDatabase::countFilesInFolder(const std::string &folderPath) {
   std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sqlQuery =
       "SELECT COUNT(*) FROM music_files WHERE file_path LIKE ?";
-  sqlite3_stmt *statementHandle;
+  sqlite3_stmt *statementHandle = nullptr;
   int count = 0;
   if (sqlite3_prepare_v2(pImpl->getDb(), sqlQuery, -1, &statementHandle,
                          nullptr) == SQLITE_OK) {
@@ -458,6 +472,8 @@ int MusicDatabase::countFilesInFolder(const std::string &folderPath) {
     if (sqlite3_step(statementHandle) == SQLITE_ROW) {
       count = sqlite3_column_int(statementHandle, 0);
     }
+  }
+  if (statementHandle) {
     sqlite3_finalize(statementHandle);
   }
   return count;

@@ -2,11 +2,11 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <vector>
-
 namespace fs = std::filesystem;
 
 VideoIntegrityChecker::Status
@@ -125,16 +125,16 @@ VideoIntegrityChecker::checkContainerStructure(const std::string &filepath) {
   if (!file.is_open()) {
     return Status::ReadError;
   }
-  uint8_t buffer[4];
-  file.read(reinterpret_cast<char *>(buffer), 4);
-  if (file.gcount() != 4) {
+  uint8_t buffer[8]{};
+  file.read(reinterpret_cast<char *>(buffer), sizeof(buffer));
+  std::streamsize bytesRead = file.gcount();
+  if (bytesRead < 4) {
     return Status::Corrupted;
   }
-  if (buffer[4] == 0x66 && buffer[5] == 0x74 && buffer[6] == 0x79 &&
-      buffer[7] == 0x70) {
-    file.seekg(0);
-    uint32_t boxSize;
-    file.read(reinterpret_cast<char *>(&boxSize), 4);
+  if (bytesRead >= 8 && buffer[4] == 0x66 && buffer[5] == 0x74 &&
+      buffer[6] == 0x79 && buffer[7] == 0x70) {
+    uint32_t boxSize = 0;
+    std::memcpy(&boxSize, buffer, sizeof(boxSize));
     boxSize = std::byteswap(boxSize);
     auto fileSize = fs::file_size(filepath);
     if (boxSize < 8 || boxSize > fileSize) {
@@ -143,10 +143,7 @@ VideoIntegrityChecker::checkContainerStructure(const std::string &filepath) {
   }
   if (buffer[0] == 0x1A && buffer[1] == 0x45 && buffer[2] == 0xDF &&
       buffer[3] == 0xA3) {
-    file.seekg(4);
-    uint8_t nextByte;
-    file.read(reinterpret_cast<char *>(&nextByte), 1);
-    if ((nextByte & 0x80) != 0x80) {
+    if ((buffer[4] & 0x80) != 0x80 && bytesRead >= 5) {
       return Status::Corrupted;
     }
   }

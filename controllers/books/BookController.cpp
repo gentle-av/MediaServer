@@ -38,8 +38,7 @@ BookController::handleGetBookContent(const StringHttpRequest &req) {
     nlohmann::json resp;
     resp["success"] = true;
     resp["content"] = std::move(fullHtmlContent);
-    res.setJsonContent(
-        resp.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    res.setJsonContent(resp.dump());
     res.setStatus(200);
   } catch (const std::exception &e) {
     nlohmann::json resp;

@@ -100,6 +100,9 @@ void BookContentService::setMaxCacheSize(size_t maxSize) {
 
 std::shared_ptr<BookContent>
 BookContentService::getOrLoad(const std::string &filePath) {
+  static std::mutex loadingFilesMutex;
+  static std::unordered_map<std::string, std::shared_ptr<std::mutex>>
+      perFileMutexes;
   {
     std::lock_guard<std::mutex> lock(cacheMutex);
     auto it = cache.find(filePath);
@@ -108,6 +111,23 @@ BookContentService::getOrLoad(const std::string &filePath) {
       if (orderIt != cacheOrder.end())
         cacheOrder.erase(orderIt);
       cacheOrder.push_back(filePath);
+      return it->second;
+    }
+  }
+  std::shared_ptr<std::mutex> fileMutex;
+  {
+    std::lock_guard<std::mutex> lock(loadingFilesMutex);
+    auto &mtx = perFileMutexes[filePath];
+    if (!mtx) {
+      mtx = std::make_shared<std::mutex>();
+    }
+    fileMutex = mtx;
+  }
+  std::lock_guard<std::mutex> fileLock(*fileMutex);
+  {
+    std::lock_guard<std::mutex> lock(cacheMutex);
+    auto it = cache.find(filePath);
+    if (it != cache.end()) {
       return it->second;
     }
   }
