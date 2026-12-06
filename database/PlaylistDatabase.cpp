@@ -9,12 +9,10 @@ class PlaylistDatabase::Impl {
 public:
   explicit Impl(const std::string &dbPath)
       : dbPath_(dbPath), dbHandle(nullptr) {}
-
   ~Impl() {
     if (dbHandle)
       sqlite3_close(dbHandle);
   }
-
   bool init() {
     if (sqlite3_open(dbPath_.c_str(), &dbHandle) != SQLITE_OK) {
       return false;
@@ -23,29 +21,29 @@ public:
     char *errorText = nullptr;
     sqlite3_exec(dbHandle, encodingQuery, nullptr, nullptr, &errorText);
     const char *schemaQuery = R"(
-            CREATE TABLE IF NOT EXISTS playlists (
-                playlist_name TEXT PRIMARY KEY,
-                current_index INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS playlist_tracks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                playlist_name TEXT NOT NULL,
-                position INTEGER NOT NULL,
-                file_path TEXT NOT NULL,
-                title TEXT,
-                artist TEXT,
-                album TEXT,
-                duration INTEGER DEFAULT 0,
-                track INTEGER DEFAULT 0,
-                year INTEGER DEFAULT 0,
-                genre TEXT,
-                FOREIGN KEY(playlist_name) REFERENCES playlists(playlist_name) ON DELETE CASCADE
-            );
-            CREATE INDEX IF NOT EXISTS idx_playlist_tracks_name ON playlist_tracks(playlist_name);
-            CREATE INDEX IF NOT EXISTS idx_playlist_tracks_position ON playlist_tracks(playlist_name, position);
-        )";
+    CREATE TABLE IF NOT EXISTS playlists (
+    playlist_name TEXT PRIMARY KEY,
+    current_index INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS playlist_tracks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    file_path TEXT NOT NULL,
+    title TEXT,
+    artist TEXT,
+    album TEXT,
+    duration INTEGER DEFAULT 0,
+    track INTEGER DEFAULT 0,
+    year INTEGER DEFAULT 0,
+    genre TEXT,
+    FOREIGN KEY(playlist_name) REFERENCES playlists(playlist_name) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_playlist_tracks_name ON playlist_tracks(playlist_name);
+    CREATE INDEX IF NOT EXISTS idx_playlist_tracks_position ON playlist_tracks(playlist_name, position);
+    )";
     if (sqlite3_exec(dbHandle, schemaQuery, nullptr, nullptr, &errorText) !=
         SQLITE_OK) {
       sqlite3_free(errorText);
@@ -53,7 +51,6 @@ public:
     }
     return true;
   }
-
   sqlite3 *db() { return dbHandle; }
   std::mutex databaseMutex;
 
@@ -64,7 +61,6 @@ private:
 
 PlaylistDatabase::PlaylistDatabase(const std::string &dbPath)
     : pImpl(std::make_unique<Impl>(dbPath)) {}
-
 PlaylistDatabase::~PlaylistDatabase() = default;
 
 bool PlaylistDatabase::init() { return pImpl->init(); }
@@ -174,11 +170,12 @@ PlaylistDatabase::loadPlaylist(const std::string &playlistName) {
 
 bool PlaylistDatabase::loadPlaylist(const std::string &playlistName,
                                     Playlist &playlist) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::vector<MusicMetadata> tracks;
   int currentIndex = 0;
   const char *playlistSQL =
       "SELECT current_index FROM playlists WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), playlistSQL, -1, &stmt, nullptr) ==
       SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
@@ -229,8 +226,9 @@ bool PlaylistDatabase::loadPlaylist(const std::string &playlistName,
 }
 
 bool PlaylistDatabase::deletePlaylist(const std::string &playlistName) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "DELETE FROM playlists WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), sql, -1, &stmt, nullptr) == SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
     bool success = (sqlite3_step(stmt) == SQLITE_DONE);
@@ -241,8 +239,9 @@ bool PlaylistDatabase::deletePlaylist(const std::string &playlistName) {
 }
 
 bool PlaylistDatabase::playlistExists(const std::string &playlistName) const {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "SELECT 1 FROM playlists WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   bool exists = false;
   if (sqlite3_prepare_v2(pImpl->db(), sql, -1, &stmt, nullptr) == SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
@@ -253,10 +252,11 @@ bool PlaylistDatabase::playlistExists(const std::string &playlistName) const {
 }
 
 std::vector<std::string> PlaylistDatabase::getAllPlaylistNames() const {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::vector<std::string> names;
   const char *sql =
       "SELECT playlist_name FROM playlists ORDER BY playlist_name";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), sql, -1, &stmt, nullptr) == SQLITE_OK) {
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       const char *name =
@@ -270,9 +270,10 @@ std::vector<std::string> PlaylistDatabase::getAllPlaylistNames() const {
 }
 
 int PlaylistDatabase::getTrackCount(const std::string &playlistName) const {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql =
       "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   int count = 0;
   if (sqlite3_prepare_v2(pImpl->db(), sql, -1, &stmt, nullptr) == SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
@@ -285,9 +286,10 @@ int PlaylistDatabase::getTrackCount(const std::string &playlistName) const {
 
 bool PlaylistDatabase::addTrackToPlaylist(const std::string &playlistName,
                                           const MusicMetadata &track) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *countSQL =
       "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   int position = 0;
   if (sqlite3_prepare_v2(pImpl->db(), countSQL, -1, &stmt, nullptr) ==
       SQLITE_OK) {
@@ -340,9 +342,10 @@ bool PlaylistDatabase::addTrackToPlaylist(const std::string &playlistName,
 
 bool PlaylistDatabase::removeTrackFromPlaylist(const std::string &playlistName,
                                                int index) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *deleteSQL =
       "DELETE FROM playlist_tracks WHERE playlist_name = ? AND position = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), deleteSQL, -1, &stmt, nullptr) ==
       SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
@@ -374,8 +377,9 @@ bool PlaylistDatabase::removeTrackFromPlaylist(const std::string &playlistName,
 }
 
 bool PlaylistDatabase::clearPlaylist(const std::string &playlistName) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "DELETE FROM playlist_tracks WHERE playlist_name = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->db(), sql, -1, &stmt, nullptr) == SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
     bool success = (sqlite3_step(stmt) == SQLITE_DONE);
@@ -398,38 +402,41 @@ bool PlaylistDatabase::clearPlaylist(const std::string &playlistName) {
 
 bool PlaylistDatabase::shufflePlaylist(const std::string &playlistName) {
   std::vector<MusicMetadata> tracks;
-  const char *selectSQL =
-      "SELECT file_path, title, artist, album, duration, track, year, genre "
-      "FROM playlist_tracks WHERE playlist_name = ? ORDER BY position";
-  sqlite3_stmt *stmt;
-  if (sqlite3_prepare_v2(pImpl->db(), selectSQL, -1, &stmt, nullptr) ==
-      SQLITE_OK) {
-    sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-      MusicMetadata meta;
-      const char *path =
-          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
-      const char *title =
-          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
-      const char *artist =
-          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
-      const char *album =
-          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
-      const char *genre =
-          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 7));
-      meta.filePath = path ? path : "";
-      meta.title = title ? title : "";
-      meta.artist = artist ? artist : "";
-      meta.album = album ? album : "";
-      meta.duration = sqlite3_column_int(stmt, 4);
-      meta.track = sqlite3_column_int(stmt, 5);
-      meta.year = sqlite3_column_int(stmt, 6);
-      meta.genre = genre ? genre : "";
-      tracks.push_back(meta);
+  {
+    std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+    const char *selectSQL =
+        "SELECT file_path, title, artist, album, duration, track, year, genre "
+        "FROM playlist_tracks WHERE playlist_name = ? ORDER BY position";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(pImpl->db(), selectSQL, -1, &stmt, nullptr) ==
+        SQLITE_OK) {
+      sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
+      while (sqlite3_step(stmt) == SQLITE_ROW) {
+        MusicMetadata meta;
+        const char *path =
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+        const char *title =
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+        const char *artist =
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
+        const char *album =
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
+        const char *genre =
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 7));
+        meta.filePath = path ? path : "";
+        meta.title = title ? title : "";
+        meta.artist = artist ? artist : "";
+        meta.album = album ? album : "";
+        meta.duration = sqlite3_column_int(stmt, 4);
+        meta.track = sqlite3_column_int(stmt, 5);
+        meta.year = sqlite3_column_int(stmt, 6);
+        meta.genre = genre ? genre : "";
+        tracks.push_back(meta);
+      }
+      sqlite3_finalize(stmt);
+    } else {
+      return false;
     }
-    sqlite3_finalize(stmt);
-  } else {
-    return false;
   }
   if (tracks.size() < 2)
     return true;

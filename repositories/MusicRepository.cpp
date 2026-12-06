@@ -200,8 +200,10 @@ bool MusicRepository::updateTrack(const std::string &filePath,
 }
 
 void MusicRepository::invalidateAll() {
-  std::unique_lock lock(mutex);
-  invalidateAllLocked();
+  {
+    std::unique_lock lock(mutex);
+    invalidateAllLocked();
+  }
   eventBus.publish("cacheinvalidated");
 }
 

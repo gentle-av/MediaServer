@@ -57,7 +57,7 @@ void MpvIpcClient::startMpvIfNeeded() {
                                      "--audio-stream-silence=yes",
                                      "--no-video",
                                      "--idle=yes",
-                                     "--keep-open=yes",
+                                     "--keep-open=no",
                                      "--no-terminal",
                                      "--really-quiet"};
     std::vector<char *> argv;

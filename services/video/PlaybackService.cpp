@@ -71,10 +71,6 @@ void PlaybackService::setVideoOptions() {
 }
 
 void PlaybackService::configureMpv(PlaybackMode mode) {
-  if (logWorkerThread.joinable()) {
-    logWorkerThread.request_stop();
-    logWorkerThread.join();
-  }
   if (mpv) {
     mpv_terminate_destroy(mpv);
     mpv = nullptr;
@@ -112,6 +108,15 @@ void PlaybackService::configureMpv(PlaybackMode mode) {
 void PlaybackService::openVideo(const std::string &path,
                                 std::string &activeSocket, bool &success,
                                 PlaybackMode mode) {
+  bool needsReconfigure = false;
+  {
+    std::lock_guard<std::mutex> lock(mpvMutex);
+    needsReconfigure = (!mpv || currentMode != mode);
+  }
+  if (needsReconfigure && logWorkerThread.joinable()) {
+    logWorkerThread.request_stop();
+    logWorkerThread.join();
+  }
   std::lock_guard<std::mutex> lock(mpvMutex);
   success = false;
   if (mpv && currentMode != mode) {

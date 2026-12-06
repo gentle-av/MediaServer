@@ -103,19 +103,15 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
       return;
     }
     ipcClient->startMpvIfNeeded();
+    ipcClient->sendCommand(R"({"command": ["stop"]})");
     ipcClient->sendCommand(R"({"command": ["playlist-clear"]})");
     for (size_t i = 0; i < localTracks.size(); ++i) {
       if (playlistGeneration.load() != gen) {
         return;
       }
       nlohmann::json item;
-      if (i == 0) {
-        item["command"] =
-            nlohmann::json::array({"loadfile", localTracks[i], "replace"});
-      } else {
-        item["command"] =
-            nlohmann::json::array({"loadfile", localTracks[i], "append"});
-      }
+      item["command"] =
+          nlohmann::json::array({"loadfile", localTracks[i], "append"});
       ipcClient->sendCommand(item.dump());
     }
     if (playlistGeneration.load() != gen) {
@@ -128,12 +124,14 @@ void AudioPlaybackService::setPlaylist(std::vector<std::string> tracks,
         currentIndex = initialIndex;
         isPlaying = true;
       }
-      if (initialIndex > 0) {
-        nlohmann::json playCmd;
-        playCmd["command"] =
-            nlohmann::json::array({"playlist-play-index", initialIndex});
-        ipcClient->sendCommand(playCmd.dump());
-      }
+      nlohmann::json playCmd;
+      playCmd["command"] =
+          nlohmann::json::array({"playlist-play-index", initialIndex});
+      ipcClient->sendCommand(playCmd.dump());
+      nlohmann::json unpauseCmd;
+      unpauseCmd["command"] =
+          nlohmann::json::array({"set_property", "pause", false});
+      ipcClient->sendCommand(unpauseCmd.dump());
     }
     pollerEnabled.store(true);
   }).detach();
@@ -151,6 +149,11 @@ void AudioPlaybackService::loadTrackByIndex(int index) {
   nlohmann::json cmd;
   cmd["command"] = nlohmann::json::array({"playlist-play-index", index});
   ipcClient->sendCommand(cmd.dump());
+  nlohmann::json unpauseCmd;
+  unpauseCmd["command"] =
+      nlohmann::json::array({"set_property", "pause", false});
+  ipcClient->sendCommand(unpauseCmd.dump());
+  pollerEnabled.store(true);
 }
 
 void AudioPlaybackService::togglePause(bool pause) {
@@ -160,13 +163,24 @@ void AudioPlaybackService::togglePause(bool pause) {
 }
 
 void AudioPlaybackService::stop() {
+  ++playlistGeneration;
   pollerEnabled.store(false);
-  nlohmann::json cmd;
-  cmd["command"] = nlohmann::json::array({"stop"});
-  ipcClient->sendCommand(cmd.dump());
-  std::unique_lock lock(serviceMutex);
-  currentIndex = -1;
-  isPlaying = false;
+  ipcClient->sendCommand(R"({"command": ["stop"]})");
+  ipcClient->sendCommand(R"({"command": ["playlist-clear"]})");
+  {
+    std::unique_lock lock(serviceMutex);
+    currentTracks.clear();
+    currentIndex = -1;
+    isPlaying = false;
+  }
+  {
+    std::unique_lock cacheLock(cacheMutex);
+    cachedState = nlohmann::json{{"currentIndex", -1}, {"totalTracks", 0},
+                                 {"currentTrack", ""}, {"isPlaying", false},
+                                 {"paused", false},    {"currentTime", 0.0},
+                                 {"duration", 0.0},    {"progress", 0.0}};
+    cachedStateTime = std::chrono::steady_clock::now();
+  }
 }
 
 void AudioPlaybackService::seek(double seconds) {

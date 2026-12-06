@@ -90,8 +90,9 @@ bool MusicDatabase::addFile(const std::string &filePath,
 }
 
 bool MusicDatabase::removeFile(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "DELETE FROM music_files WHERE file_path = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
       SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
@@ -99,7 +100,9 @@ bool MusicDatabase::removeFile(const std::string &filePath) {
     sqlite3_finalize(stmt);
     return success;
   }
-  sqlite3_finalize(stmt);
+  if (stmt) {
+    sqlite3_finalize(stmt);
+  }
   return false;
 }
 
@@ -177,6 +180,7 @@ std::vector<std::string> MusicDatabase::getAllFilePaths() {
 
 bool MusicDatabase::saveAlbumArt(const std::string &filePath,
                                  const std::vector<char> &albumArt) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   std::string mimeType = "image/jpeg";
   if (albumArt.size() >= 8) {
     if (albumArt[0] == (char)0xFF && albumArt[1] == (char)0xD8)
@@ -188,7 +192,7 @@ bool MusicDatabase::saveAlbumArt(const std::string &filePath,
   }
   const char *sql = "INSERT OR REPLACE INTO album_art (file_path, art_data, "
                     "mime_type) VALUES (?, ?, ?)";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) != SQLITE_OK)
     return false;
   sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
@@ -201,10 +205,11 @@ bool MusicDatabase::saveAlbumArt(const std::string &filePath,
 }
 
 AlbumArtData MusicDatabase::getAlbumArt(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   AlbumArtData result;
   const char *sql =
       "SELECT art_data, mime_type FROM album_art WHERE file_path = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
       SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
@@ -226,8 +231,9 @@ AlbumArtData MusicDatabase::getAlbumArt(const std::string &filePath) {
 }
 
 bool MusicDatabase::removeAlbumArt(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
   const char *sql = "DELETE FROM album_art WHERE file_path = ?";
-  sqlite3_stmt *stmt;
+  sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) != SQLITE_OK)
     return false;
   sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
