@@ -51,6 +51,13 @@ void MpvIpcClient::startMpvIfNeeded() {
   ::unlink(socketPath.c_str());
   pid_t pid = ::fork();
   if (pid == 0) {
+    int maxFd = static_cast<int>(::sysconf(_SC_OPEN_MAX));
+    if (maxFd < 0) {
+      maxFd = 1024;
+    }
+    for (int fd = 3; fd < maxFd; ++fd) {
+      ::close(fd);
+    }
     std::vector<std::string> args = {"mpv",
                                      "--input-ipc-server=" + socketPath,
                                      "--audio-device=alsa",
