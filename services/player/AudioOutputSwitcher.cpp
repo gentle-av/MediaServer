@@ -1,4 +1,5 @@
 #include "services/player/AudioOutputSwitcher.h"
+#include "services/system/AlsaMixer.h"
 #include "services/system/WpVolumeControl.h"
 #include <iostream>
 
@@ -28,30 +29,25 @@ void AudioOutputSwitcher::ensureInitialized() {
 }
 
 bool AudioOutputSwitcher::switchToSpeakers() {
-  ensureInitialized();
-  bool ok = WpVolumeControl::getInstance().switchToSpeakers();
+  bool ok = AlsaMixer::getInstance().switchToSpeakers();
   if (ok) {
     std::lock_guard<std::mutex> lock(initMutex);
     currentOutput = "speakers";
-    return true;
   }
-  return false;
+  return ok;
 }
 
 bool AudioOutputSwitcher::switchToHeadphones() {
-  ensureInitialized();
-  bool ok = WpVolumeControl::getInstance().switchToHeadphones();
+  bool ok = AlsaMixer::getInstance().switchToHeadphones();
   if (ok) {
     std::lock_guard<std::mutex> lock(initMutex);
     currentOutput = "headphones";
-    return true;
   }
-  return false;
+  return ok;
 }
 
 std::string AudioOutputSwitcher::getCurrentOutput() {
-  ensureInitialized();
-  std::string realOutput = WpVolumeControl::getInstance().getCurrentOutput();
+  std::string realOutput = AlsaMixer::getInstance().getCurrentOutput();
   {
     std::lock_guard<std::mutex> lock(initMutex);
     currentOutput = realOutput;

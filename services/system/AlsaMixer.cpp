@@ -1,11 +1,10 @@
 #include "AlsaMixer.h"
+#include <alsa/asoundlib.h>
 #include <array>
 #include <cstdio>
-#include <iostream>
 #include <regex>
 #include <sys/select.h>
 #include <sys/wait.h>
-#include <thread>
 #include <unistd.h>
 
 const std::vector<std::string> AlsaMixer::availableOutputs = {"speakers",
@@ -23,44 +22,56 @@ AlsaMixer &AlsaMixer::getInstance() {
 }
 
 bool AlsaMixer::init() {
-  if (initialized)
+  std::lock_guard<std::recursive_mutex> lock(mutex);
+  if (initialized) {
     return true;
-  if (initAttempted)
-    return false;
-  initAttempted = true;
-  std::string testOutput;
-  if (!runAmixerRaw("-c II sget Master", testOutput))
-    return false;
-  initialized = true;
-  try {
-    std::array<char, 512> buffer;
-    std::string result;
-    FILE *pipe = popen("amixer -c II sget Master 2>&1", "r");
-    if (pipe) {
-      while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) {
-        result += buffer.data();
-      }
-      pclose(pipe);
-      int volume = parseVolumeFromOutput(result);
-      if (volume >= 0)
-        currentVolume = volume;
-      std::regex mutedPattern(R"(\[off\])");
-      muted = std::regex_search(result, mutedPattern);
-    }
-    std::string out;
-    if (runAmixerRaw("-c II cget name='Analog Output'", out)) {
-      std::transform(out.begin(), out.end(), out.begin(), ::tolower);
-      if (out.find("headphone") != std::string::npos ||
-          out.find("values=1") != std::string::npos ||
-          out.find("values=2") != std::string::npos) {
-        currentOutput = "headphones";
-      } else {
-        currentOutput = "speakers";
-      }
-    }
-  } catch (...) {
   }
-  return initialized;
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return false;
+  }
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return false;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, controlName.c_str());
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  if (elem) {
+    long minVal = 0;
+    long maxVal = 0;
+    long curVal = 0;
+    snd_mixer_selem_get_playback_volume_range(elem, &minVal, &maxVal);
+    if (snd_mixer_selem_get_playback_volume(elem, SND_MIXER_SCHN_FRONT_LEFT,
+                                            &curVal) >= 0 &&
+        maxVal > minVal) {
+      currentVolume =
+          static_cast<int>(((curVal - minVal) * 100 + (maxVal - minVal) / 2) /
+                           (maxVal - minVal));
+    }
+    int sw = 1;
+    if (snd_mixer_selem_get_playback_switch(elem, SND_MIXER_SCHN_FRONT_LEFT,
+                                            &sw) >= 0) {
+      muted = (sw == 0);
+    }
+  }
+  snd_mixer_selem_id_set_name(sid, "Analog Output");
+  snd_mixer_elem_t *outElem = snd_mixer_find_selem(handle, sid);
+  if (outElem && snd_mixer_selem_is_enumerated(outElem)) {
+    unsigned int idx = 0;
+    if (snd_mixer_selem_get_enum_item(outElem, SND_MIXER_SCHN_FRONT_LEFT,
+                                      &idx) >= 0) {
+      currentOutput = (idx == 0) ? "speakers" : "headphones";
+    }
+  }
+  snd_mixer_close(handle);
+  initialized = true;
+  initAttempted = true;
+  return true;
 }
 
 bool AlsaMixer::runAmixerRaw(const std::string &command, std::string &output) {
@@ -100,76 +111,92 @@ int AlsaMixer::parseVolumeFromOutput(const std::string &output) {
 int AlsaMixer::getVolume() { return currentVolume; }
 
 bool AlsaMixer::setVolume(int percent) {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
-  if (percent < 0)
-    percent = 0;
-  if (percent > 100)
-    percent = 100;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  std::string output;
-  std::string cmd =
-      "-c II sset " + controlName + " " + std::to_string(percent) + "%";
-  if (executeAmixer(cmd, output)) {
-    currentVolume = percent;
-    return true;
+  if (!init()) {
+    return false;
   }
-  return false;
+  if (percent < 0) {
+    percent = 0;
+  }
+  if (percent > 100) {
+    percent = 100;
+  }
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return false;
+  }
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return false;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, controlName.c_str());
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  bool ok = false;
+  if (elem) {
+    long minVal = 0;
+    long maxVal = 0;
+    snd_mixer_selem_get_playback_volume_range(elem, &minVal, &maxVal);
+    long target = minVal + ((maxVal - minVal) * percent + 50) / 100;
+    if (snd_mixer_selem_set_playback_volume_all(elem, target) >= 0) {
+      currentVolume = percent;
+      ok = true;
+    }
+  }
+  snd_mixer_close(handle);
+  return ok;
 }
 
 bool AlsaMixer::increaseVolume(int delta) {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
-  if (delta <= 0)
-    return false;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  int targetVolume = std::min(100, currentVolume + delta);
-  std::string output;
-  std::string cmd =
-      "-c II sset " + controlName + " " + std::to_string(targetVolume) + "%";
-  if (executeAmixer(cmd, output)) {
-    currentVolume = targetVolume;
-    return true;
+  if (delta <= 0 || !init()) {
+    return false;
   }
-  return false;
+  return setVolume(std::min(100, currentVolume + delta));
 }
 
 bool AlsaMixer::decreaseVolume(int delta) {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
-  if (delta <= 0)
-    return false;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  int targetVolume = std::max(0, currentVolume - delta);
-  std::string output;
-  std::string cmd =
-      "-c II sset " + controlName + " " + std::to_string(targetVolume) + "%";
-  if (executeAmixer(cmd, output)) {
-    currentVolume = targetVolume;
-    return true;
+  if (delta <= 0 || !init()) {
+    return false;
   }
-  return false;
+  return setVolume(std::max(0, currentVolume - delta));
 }
 
 bool AlsaMixer::toggleMute() {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  std::string output;
-  std::string cmd = "-c II sset " + controlName + " toggle";
-  if (executeAmixer(cmd, output)) {
-    muted = !muted;
-    return true;
+  if (!init()) {
+    return false;
   }
-  return false;
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return false;
+  }
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return false;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, controlName.c_str());
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  bool ok = false;
+  if (elem) {
+    int newSwitch = muted ? 1 : 0;
+    if (snd_mixer_selem_set_playback_switch_all(elem, newSwitch) >= 0) {
+      muted = !muted;
+      ok = true;
+    }
+  }
+  snd_mixer_close(handle);
+  return ok;
 }
 
 bool AlsaMixer::isMuted() { return muted; }
@@ -177,31 +204,67 @@ bool AlsaMixer::isMuted() { return muted; }
 std::string AlsaMixer::getControlName() { return controlName; }
 
 bool AlsaMixer::switchToSpeakers() {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  std::string output;
-  if (executeAmixer("-c II cset name='Analog Output' 0", output)) {
-    currentOutput = "speakers";
-    return true;
+  if (!init()) {
+    return false;
   }
-  return false;
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return false;
+  }
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return false;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, "Analog Output");
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  bool ok = false;
+  if (elem && snd_mixer_selem_is_enumerated(elem)) {
+    if (snd_mixer_selem_set_enum_item(elem, SND_MIXER_SCHN_FRONT_LEFT, 0) >=
+        0) {
+      currentOutput = "speakers";
+      ok = true;
+    }
+  }
+  snd_mixer_close(handle);
+  return ok;
 }
 
 bool AlsaMixer::switchToHeadphones() {
-  if (!initAttempted)
-    init();
-  if (!initialized)
-    return false;
   std::lock_guard<std::recursive_mutex> lock(mutex);
-  std::string output;
-  if (executeAmixer("-c II cset name='Analog Output' 1", output)) {
-    currentOutput = "headphones";
-    return true;
+  if (!init()) {
+    return false;
   }
-  return false;
+  snd_mixer_t *handle = nullptr;
+  if (snd_mixer_open(&handle, 0) < 0) {
+    return false;
+  }
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
+      snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
+      snd_mixer_load(handle) < 0) {
+    snd_mixer_close(handle);
+    return false;
+  }
+  snd_mixer_selem_id_t *sid = nullptr;
+  snd_mixer_selem_id_alloca(&sid);
+  snd_mixer_selem_id_set_index(sid, 0);
+  snd_mixer_selem_id_set_name(sid, "Analog Output");
+  snd_mixer_elem_t *elem = snd_mixer_find_selem(handle, sid);
+  bool ok = false;
+  if (elem && snd_mixer_selem_is_enumerated(elem)) {
+    if (snd_mixer_selem_set_enum_item(elem, SND_MIXER_SCHN_FRONT_LEFT, 1) >=
+        0) {
+      currentOutput = "headphones";
+      ok = true;
+    }
+  }
+  snd_mixer_close(handle);
+  return ok;
 }
 
 std::string AlsaMixer::getCurrentOutput() { return currentOutput; }
