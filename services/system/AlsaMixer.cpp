@@ -59,16 +59,24 @@ bool AlsaMixer::init() {
       muted = (sw == 0);
     }
   }
-  snd_mixer_selem_id_set_name(sid, "Analog Output");
-  snd_mixer_elem_t *outElem = snd_mixer_find_selem(handle, sid);
-  if (outElem && snd_mixer_selem_is_enumerated(outElem)) {
-    unsigned int idx = 0;
-    if (snd_mixer_selem_get_enum_item(outElem, SND_MIXER_SCHN_FRONT_LEFT,
-                                      &idx) >= 0) {
-      currentOutput = (idx == 0) ? "speakers" : "headphones";
-    }
-  }
   snd_mixer_close(handle);
+  snd_mixer_t *hwHandle = nullptr;
+  if (snd_mixer_open(&hwHandle, 0) >= 0) {
+    if (snd_mixer_attach(hwHandle, "hw:II") >= 0 &&
+        snd_mixer_selem_register(hwHandle, nullptr, nullptr) >= 0 &&
+        snd_mixer_load(hwHandle) >= 0) {
+      snd_mixer_selem_id_set_name(sid, "Analog Output");
+      snd_mixer_elem_t *outElem = snd_mixer_find_selem(hwHandle, sid);
+      if (outElem && snd_mixer_selem_is_enumerated(outElem)) {
+        unsigned int idx = 0;
+        if (snd_mixer_selem_get_enum_item(outElem, SND_MIXER_SCHN_FRONT_LEFT,
+                                          &idx) >= 0) {
+          currentOutput = (idx == 0) ? "speakers" : "headphones";
+        }
+      }
+    }
+    snd_mixer_close(hwHandle);
+  }
   initialized = true;
   initAttempted = true;
   return true;
@@ -270,7 +278,7 @@ bool AlsaMixer::switchToSpeakers() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "default") < 0 ||
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
@@ -302,7 +310,7 @@ bool AlsaMixer::switchToHeadphones() {
   if (snd_mixer_open(&handle, 0) < 0) {
     return false;
   }
-  if (snd_mixer_attach(handle, "default") < 0 ||
+  if (snd_mixer_attach(handle, "hw:II") < 0 ||
       snd_mixer_selem_register(handle, nullptr, nullptr) < 0 ||
       snd_mixer_load(handle) < 0) {
     snd_mixer_close(handle);
