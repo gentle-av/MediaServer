@@ -1,4 +1,3 @@
-// === ./controllers/playlists/PlaylistController.cpp ===
 #include "PlaylistController.h"
 #include <algorithm>
 #include <filesystem>
@@ -173,64 +172,6 @@ PlaylistController::handleCreatePlaylist(const StringHttpRequest &req) {
     response["track_count"] = static_cast<int>(playlist.size());
     res.setJsonContent(response.dump());
     res.setStatus(201);
-  } catch (const std::exception &e) {
-    auto error = this->error_response(500, e.what());
-    res.setStatus(500);
-    res.setJsonContent(error.dump());
-  }
-  return res;
-}
-
-StringHttpResponse
-PlaylistController::handleUpdatePlaylist(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    std::string name = StringHttpRequest::urlDecode(req.getParam("name"));
-    if (!playlistRepository.playlistExists(name)) {
-      auto error = this->error_response(404, "Playlist not found: " + name);
-      res.setStatus(404);
-      res.setJsonContent(error.dump());
-      return res;
-    }
-    nlohmann::json body;
-    try {
-      body = nlohmann::json::parse(req.getBodyString());
-    } catch (...) {
-      auto error = this->error_response(400, "Invalid JSON body");
-      res.setStatus(400);
-      res.setJsonContent(error.dump());
-      return res;
-    }
-    if (!body.contains("tracks") || !body["tracks"].is_array()) {
-      auto error =
-          this->error_response(400, "Missing or invalid field: tracks");
-      res.setStatus(400);
-      res.setJsonContent(error.dump());
-      return res;
-    }
-    std::vector<std::string> paths;
-    for (const auto &track : body["tracks"]) {
-      if (track.is_string()) {
-        paths.push_back(track);
-      }
-    }
-    Playlist playlist = playlistRepository.createFromFilePaths(paths);
-    if (!playlistRepository.savePlaylist(name, playlist)) {
-      auto error = this->error_response(500, "Failed to update playlist");
-      res.setStatus(500);
-      res.setJsonContent(error.dump());
-      return res;
-    }
-    if (playbackService) {
-      playbackService->setPlaylist(paths, 0);
-    }
-    nlohmann::json response;
-    response["success"] = true;
-    response["message"] = "Playlist updated successfully";
-    response["name"] = name;
-    response["track_count"] = static_cast<int>(playlist.size());
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
   } catch (const std::exception &e) {
     auto error = this->error_response(500, e.what());
     res.setStatus(500);
@@ -900,4 +841,62 @@ bool PlaylistController::getQueryParamBool(const StringHttpRequest &req,
   std::string lower = value;
   std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
   return lower == "true" || lower == "1" || lower == "yes";
+}
+
+StringHttpResponse
+PlaylistController::handleUpdatePlaylist(const StringHttpRequest &req) {
+  StringHttpResponse res;
+  try {
+    std::string name = StringHttpRequest::urlDecode(req.getParam("name"));
+    if (!playlistRepository.playlistExists(name)) {
+      auto error = this->error_response(404, "Playlist not found: " + name);
+      res.setStatus(404);
+      res.setJsonContent(error.dump());
+      return res;
+    }
+    nlohmann::json body;
+    try {
+      body = nlohmann::json::parse(req.getBodyString());
+    } catch (...) {
+      auto error = this->error_response(400, "Invalid JSON body");
+      res.setStatus(400);
+      res.setJsonContent(error.dump());
+      return res;
+    }
+    if (!body.contains("tracks") || !body["tracks"].is_array()) {
+      auto error =
+          this->error_response(400, "Missing or invalid field: tracks");
+      res.setStatus(400);
+      res.setJsonContent(error.dump());
+      return res;
+    }
+    std::vector<std::string> paths;
+    for (const auto &track : body["tracks"]) {
+      if (track.is_string()) {
+        paths.push_back(track);
+      }
+    }
+    Playlist playlist = playlistRepository.createFromFilePaths(paths);
+    if (!playlistRepository.savePlaylist(name, playlist)) {
+      auto error = this->error_response(500, "Failed to update playlist");
+      res.setStatus(500);
+      res.setJsonContent(error.dump());
+      return res;
+    }
+    if (playbackService) {
+      playbackService->updatePlaylistOrder(paths);
+    }
+    nlohmann::json response;
+    response["success"] = true;
+    response["message"] = "Playlist updated successfully";
+    response["name"] = name;
+    response["track_count"] = static_cast<int>(playlist.size());
+    res.setJsonContent(response.dump());
+    res.setStatus(200);
+  } catch (const std::exception &e) {
+    auto error = this->error_response(500, e.what());
+    res.setStatus(500);
+    res.setJsonContent(error.dump());
+  }
+  return res;
 }

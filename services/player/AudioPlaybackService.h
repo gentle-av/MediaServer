@@ -16,6 +16,7 @@ public:
   explicit AudioPlaybackService(std::unique_ptr<MpvIpcClient> ipcClient);
   ~AudioPlaybackService();
   void setPlaylist(std::vector<std::string> tracks, int initialIndex = 0);
+  void updatePlaylistOrder(std::vector<std::string> tracks);
   void loadTrackByIndex(int index);
   void togglePause(bool pause);
   void stop();
