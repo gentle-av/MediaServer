@@ -16,6 +16,7 @@ public:
   bool playTracks(const std::vector<MusicMetadata> &tracks);
   bool playTracks(std::vector<MusicMetadata> &&tracks);
   bool playFilePaths(const std::vector<std::string> &paths);
+  bool adoptPlaylistPreservingCurrent(const Playlist &playlist);
   void pause();
   void resume();
   void togglePause();
@@ -43,6 +44,7 @@ public:
 
 private:
   bool loadTrack(int index);
+  void reshufflePreservingCurrent();
   std::vector<std::string> getFilePaths() const;
   std::vector<MusicMetadata> currentPlaylist;
   int currentIndex = -1;

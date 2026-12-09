@@ -1,6 +1,7 @@
 #include "PlaylistController.h"
 #include <algorithm>
 #include <filesystem>
+#include <random>
 
 PlaylistController::PlaylistController(
     App &app, PlaylistRepository &playlistRepo, MusicRepository &musicRepo,
@@ -324,6 +325,15 @@ PlaylistController::handleAddTracks(const StringHttpRequest &req) {
       res.setJsonContent(error.dump());
       return res;
     }
+    if (playbackService) {
+      int currentIndex = updatedPlaylist.getCurrentIndex();
+      std::vector<std::string> paths;
+      paths.reserve(updatedPlaylist.size());
+      for (const auto &track : updatedPlaylist.getAllTracks()) {
+        paths.push_back(track.filePath);
+      }
+      playbackService->updatePlaylistOrder(paths, currentIndex);
+    }
     nlohmann::json response;
     response["success"] = true;
     response["message"] = "Tracks added successfully";
@@ -367,6 +377,15 @@ PlaylistController::handleRemoveTrack(const StringHttpRequest &req) {
       res.setJsonContent(error.dump());
       return res;
     }
+    if (playbackService) {
+      int currentIndex = updatedPlaylist.getCurrentIndex();
+      std::vector<std::string> paths;
+      paths.reserve(updatedPlaylist.size());
+      for (const auto &track : updatedPlaylist.getAllTracks()) {
+        paths.push_back(track.filePath);
+      }
+      playbackService->updatePlaylistOrder(paths, currentIndex);
+    }
     nlohmann::json response;
     response["success"] = true;
     response["message"] = "Track removed successfully";
@@ -394,8 +413,39 @@ PlaylistController::handleShufflePlaylist(const StringHttpRequest &req) {
       res.setJsonContent(error.dump());
       return res;
     }
-    Playlist shuffledPlaylist(*playlist);
-    shuffledPlaylist.shuffle();
+    auto tracks = playlist->getAllTracks();
+    std::string activeTrackPath;
+    if (playbackService) {
+      auto activeList = playbackService->getPlaylist();
+      int activeIdx = playbackService->getCurrentIndex();
+      if (activeIdx >= 0 && activeIdx < static_cast<int>(activeList.size())) {
+        activeTrackPath = activeList[activeIdx];
+      }
+    }
+    if (activeTrackPath.empty()) {
+      int savedIdx = playlist->getCurrentIndex();
+      if (savedIdx >= 0 && savedIdx < static_cast<int>(tracks.size())) {
+        activeTrackPath = tracks[savedIdx].filePath;
+      }
+    }
+    if (tracks.size() >= 2) {
+      static std::random_device rd;
+      static std::mt19937 g(rd());
+      std::shuffle(tracks.begin(), tracks.end(), g);
+    }
+    int newCurrentIndex = 0;
+    if (!activeTrackPath.empty()) {
+      for (int i = 0; i < static_cast<int>(tracks.size()); ++i) {
+        if (tracks[i].filePath == activeTrackPath) {
+          newCurrentIndex = i;
+          break;
+        }
+      }
+    }
+    Playlist shuffledPlaylist(std::move(tracks));
+    if (!shuffledPlaylist.empty()) {
+      shuffledPlaylist.setCurrentIndex(newCurrentIndex);
+    }
     if (!playlistRepository.savePlaylist(name, shuffledPlaylist)) {
       auto error = this->error_response(500, "Failed to shuffle playlist");
       res.setStatus(500);
@@ -404,15 +454,17 @@ PlaylistController::handleShufflePlaylist(const StringHttpRequest &req) {
     }
     if (playbackService) {
       std::vector<std::string> paths;
+      paths.reserve(shuffledPlaylist.size());
       for (const auto &track : shuffledPlaylist.getAllTracks()) {
         paths.push_back(track.filePath);
       }
-      playbackService->setPlaylist(paths, 0);
+      playbackService->updatePlaylistOrder(paths, newCurrentIndex);
     }
     nlohmann::json response;
     response["success"] = true;
     response["message"] = "Playlist shuffled successfully";
     response["name"] = name;
+    response["current_index"] = newCurrentIndex;
     res.setJsonContent(response.dump());
     res.setStatus(200);
   } catch (const std::exception &e) {
@@ -876,7 +928,16 @@ PlaylistController::handleUpdatePlaylist(const StringHttpRequest &req) {
         paths.push_back(track);
       }
     }
+    auto existing = playlistRepository.loadPlaylist(name);
+    int currentIndex = existing ? existing->getCurrentIndex() : 0;
     Playlist playlist = playlistRepository.createFromFilePaths(paths);
+    if (!playlist.empty()) {
+      if (currentIndex < 0 ||
+          currentIndex >= static_cast<int>(playlist.size())) {
+        currentIndex = 0;
+      }
+      playlist.setCurrentIndex(currentIndex);
+    }
     if (!playlistRepository.savePlaylist(name, playlist)) {
       auto error = this->error_response(500, "Failed to update playlist");
       res.setStatus(500);
@@ -884,7 +945,7 @@ PlaylistController::handleUpdatePlaylist(const StringHttpRequest &req) {
       return res;
     }
     if (playbackService) {
-      playbackService->updatePlaylistOrder(paths);
+      playbackService->updatePlaylistOrder(paths, currentIndex);
     }
     nlohmann::json response;
     response["success"] = true;

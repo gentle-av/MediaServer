@@ -1,43 +1,67 @@
 #pragma once
 
-#include "MpvIpcClient.h"
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
-#include <nlohmann/json.hpp>
-#include <shared_mutex>
-#include <stop_token>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <json/value.h>
+#include <mpv/client.h>
+
 class AudioPlaybackService {
 public:
-  explicit AudioPlaybackService(std::unique_ptr<MpvIpcClient> ipcClient);
+  AudioPlaybackService();
   ~AudioPlaybackService();
-  void setPlaylist(std::vector<std::string> tracks, int initialIndex = 0);
-  void updatePlaylistOrder(std::vector<std::string> tracks);
-  void loadTrackByIndex(int index);
-  void togglePause(bool pause);
-  void stop();
-  void seek(double seconds);
-  nlohmann::json getPlaybackState() const;
-  nlohmann::json getTimeInfo() const;
+  AudioPlaybackService(const AudioPlaybackService &) = delete;
+  AudioPlaybackService &operator=(const AudioPlaybackService &) = delete;
+  bool setPlaylist(const std::vector<std::string> &paths, int startIndex = 0);
+  bool updatePlaylistOrder(const std::vector<std::string> &paths);
+  bool updatePlaylistOrder(const std::vector<std::string> &paths,
+                           int currentIndex);
+  bool play();
+  bool pause();
+  bool togglePause();
+  bool togglePause(bool forcePause);
+  bool stop();
+  bool next();
+  bool previous();
+  bool seek(double seconds);
+  bool loadTrackByIndex(int index);
+  bool setVolume(int percent);
+  int getVolume() const;
+  bool toggleMute();
+  bool isMuted() const;
+  bool isPlaying() const;
+  bool isPaused() const;
+  double getCurrentTime() const;
+  double getDuration() const;
+  int getCurrentIndex() const;
+  std::vector<std::string> getPlaylist() const;
+  Json::Value getPlaybackState() const;
+  Json::Value getTimeInfo() const;
+  void setLoopMode(bool enabled);
+  void setShuffleMode(bool enabled);
+  bool isLooping() const;
+  bool isShuffled() const;
+  void onTrackFinished();
 
 private:
-  void pollerLoop(std::stop_token stopToken);
-  void ensurePollerStarted();
-  std::atomic<uint64_t> playlistGeneration{0};
-  std::unique_ptr<MpvIpcClient> ipcClient;
-  std::vector<std::string> currentTracks;
-  int currentIndex{-1};
-  bool isPlaying{false};
-  mutable std::shared_mutex serviceMutex;
-  mutable std::shared_mutex cacheMutex;
-  mutable nlohmann::json cachedState;
-  mutable std::chrono::steady_clock::time_point cachedStateTime;
-  std::atomic<bool> pollerEnabled{false};
-  std::atomic<bool> pollerStarted{false};
-  std::mutex pollerStartMutex;
-  std::jthread pollerThread;
+  void eventLoop(std::stop_token stopToken);
+  void handleMpvEvent(mpv_event *event);
+  bool loadTrack(int index);
+  void reshufflePreservingCurrent();
+  bool sendCommand(const std::vector<std::string> &command);
+  mutable std::mutex mutex;
+  mpv_handle *mpv = nullptr;
+  std::jthread eventThread;
+  std::vector<std::string> tracks;
+  std::atomic<int> currentIndex{0};
+  std::atomic<bool> looping{false};
+  std::atomic<bool> shuffled{false};
+  std::atomic<bool> muted{false};
+  std::atomic<int> lastVolume{100};
 };

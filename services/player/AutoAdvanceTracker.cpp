@@ -1,5 +1,7 @@
 #include "AutoAdvanceTracker.h"
+#include <algorithm>
 #include <iostream>
+#include <random>
 
 AutoAdvanceTracker::AutoAdvanceTracker(CommandSenderFunc sender,
                                        LoadTrackFunc loader)
@@ -47,6 +49,35 @@ bool AutoAdvanceTracker::isRunning() const {
   return running.load(std::memory_order_acquire);
 }
 
+void AutoAdvanceTracker::reshufflePreservingCurrent() {
+  if (!tracksRef || !currentIndexRef) {
+    return;
+  }
+  auto &tracks = *tracksRef;
+  if (tracks.size() < 2) {
+    return;
+  }
+  int idx = currentIndexRef->load();
+  if (idx < 0 || idx >= static_cast<int>(tracks.size())) {
+    return;
+  }
+  std::string current = std::move(tracks[idx]);
+  std::vector<std::string> others;
+  others.reserve(tracks.size() - 1);
+  for (int i = 0; i < static_cast<int>(tracks.size()); ++i) {
+    if (i != idx) {
+      others.push_back(std::move(tracks[i]));
+    }
+  }
+  static std::random_device rd;
+  static std::mt19937 g(rd());
+  std::shuffle(others.begin(), others.end(), g);
+  size_t oi = 0;
+  for (int i = 0; i < static_cast<int>(tracks.size()); ++i) {
+    tracks[i] = (i == idx) ? std::move(current) : std::move(others[oi++]);
+  }
+}
+
 void AutoAdvanceTracker::eventLoop(std::stop_token stopToken) {
   while (!stopToken.stop_requested() &&
          running.load(std::memory_order_acquire)) {
@@ -67,6 +98,9 @@ void AutoAdvanceTracker::eventLoop(std::stop_token stopToken) {
     }
     if (!tracksRef || !currentIndexRef) {
       continue;
+    }
+    if (shuffledRef && shuffledRef->load()) {
+      reshufflePreservingCurrent();
     }
     const int total = static_cast<int>(tracksRef->size());
     const int next = currentIndexRef->load() + 1;

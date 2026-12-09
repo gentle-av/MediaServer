@@ -405,46 +405,149 @@ bool PlaylistDatabase::clearPlaylist(const std::string &playlistName) {
 
 bool PlaylistDatabase::shufflePlaylist(const std::string &playlistName) {
   std::vector<MusicMetadata> tracks;
+  int currentIndex = 0;
   {
     std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
     const char *selectSQL =
         "SELECT file_path, title, artist, album, duration, track, year, genre "
         "FROM playlist_tracks WHERE playlist_name = ? ORDER BY position";
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(pImpl->db(), selectSQL, -1, &stmt, nullptr) ==
+    if (sqlite3_prepare_v2(pImpl->db(), selectSQL, -1, &stmt, nullptr) !=
         SQLITE_OK) {
-      sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
-      while (sqlite3_step(stmt) == SQLITE_ROW) {
-        MusicMetadata meta;
-        const char *path =
-            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
-        const char *title =
-            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
-        const char *artist =
-            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
-        const char *album =
-            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
-        const char *genre =
-            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 7));
-        meta.filePath = path ? path : "";
-        meta.title = title ? title : "";
-        meta.artist = artist ? artist : "";
-        meta.album = album ? album : "";
-        meta.duration = sqlite3_column_int(stmt, 4);
-        meta.track = sqlite3_column_int(stmt, 5);
-        meta.year = sqlite3_column_int(stmt, 6);
-        meta.genre = genre ? genre : "";
-        tracks.push_back(meta);
-      }
-      sqlite3_finalize(stmt);
-    } else {
       return false;
     }
+    sqlite3_bind_text(stmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+      MusicMetadata meta;
+      const char *path =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+      const char *title =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+      const char *artist =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
+      const char *album =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
+      const char *genre =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 7));
+      meta.filePath = path ? path : "";
+      meta.title = title ? title : "";
+      meta.artist = artist ? artist : "";
+      meta.album = album ? album : "";
+      meta.duration = sqlite3_column_int(stmt, 4);
+      meta.track = sqlite3_column_int(stmt, 5);
+      meta.year = sqlite3_column_int(stmt, 6);
+      meta.genre = genre ? genre : "";
+      tracks.push_back(meta);
+    }
+    sqlite3_finalize(stmt);
+    const char *idxSQL =
+        "SELECT current_index FROM playlists WHERE playlist_name = ?";
+    sqlite3_stmt *idxStmt = nullptr;
+    if (sqlite3_prepare_v2(pImpl->db(), idxSQL, -1, &idxStmt, nullptr) ==
+        SQLITE_OK) {
+      sqlite3_bind_text(idxStmt, 1, playlistName.c_str(), -1, SQLITE_TRANSIENT);
+      if (sqlite3_step(idxStmt) == SQLITE_ROW) {
+        currentIndex = sqlite3_column_int(idxStmt, 0);
+      }
+      sqlite3_finalize(idxStmt);
+    }
   }
-  if (tracks.size() < 2)
+  if (tracks.size() < 2) {
     return true;
+  }
+  if (currentIndex < 0 || currentIndex >= static_cast<int>(tracks.size())) {
+    currentIndex = 0;
+  }
   static std::random_device rd;
   static std::mt19937 g(rd());
-  std::shuffle(tracks.begin(), tracks.end(), g);
-  return savePlaylist(playlistName, tracks);
+  if (currentIndex + 1 < static_cast<int>(tracks.size())) {
+    std::shuffle(tracks.begin() + currentIndex + 1, tracks.end(), g);
+  }
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  char *errorText = nullptr;
+  if (sqlite3_exec(pImpl->db(), "BEGIN TRANSACTION", nullptr, nullptr,
+                   &errorText) != SQLITE_OK) {
+    sqlite3_free(errorText);
+    return false;
+  }
+  bool isSuccess = true;
+  const char *playlistSql =
+      "INSERT OR REPLACE INTO playlists (playlist_name, current_index, "
+      "updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)";
+  sqlite3_stmt *statementHandle = nullptr;
+  if (sqlite3_prepare_v2(pImpl->db(), playlistSql, -1, &statementHandle,
+                         nullptr) == SQLITE_OK) {
+    sqlite3_bind_text(statementHandle, 1, playlistName.c_str(), -1,
+                      SQLITE_TRANSIENT);
+    sqlite3_bind_int(statementHandle, 2, currentIndex);
+    if (sqlite3_step(statementHandle) != SQLITE_DONE) {
+      isSuccess = false;
+    }
+    sqlite3_finalize(statementHandle);
+    statementHandle = nullptr;
+  } else {
+    isSuccess = false;
+  }
+  if (isSuccess) {
+    const char *deleteSql =
+        "DELETE FROM playlist_tracks WHERE playlist_name = ?";
+    if (sqlite3_prepare_v2(pImpl->db(), deleteSql, -1, &statementHandle,
+                           nullptr) == SQLITE_OK) {
+      sqlite3_bind_text(statementHandle, 1, playlistName.c_str(), -1,
+                        SQLITE_TRANSIENT);
+      if (sqlite3_step(statementHandle) != SQLITE_DONE) {
+        isSuccess = false;
+      }
+      sqlite3_finalize(statementHandle);
+      statementHandle = nullptr;
+    } else {
+      isSuccess = false;
+    }
+  }
+  if (isSuccess) {
+    const char *insertSql =
+        "INSERT INTO playlist_tracks (playlist_name, position, file_path, "
+        "title, artist, album, duration, track, year, genre) VALUES (?, ?, ?, "
+        "?, ?, ?, ?, ?, ?, ?)";
+    if (sqlite3_prepare_v2(pImpl->db(), insertSql, -1, &statementHandle,
+                           nullptr) == SQLITE_OK) {
+      for (size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
+        const auto &trackMetadata = tracks[trackIndex];
+        sqlite3_bind_text(statementHandle, 1, playlistName.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_bind_int(statementHandle, 2, static_cast<int>(trackIndex));
+        sqlite3_bind_text(statementHandle, 3, trackMetadata.filePath.c_str(),
+                          -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(statementHandle, 4, trackMetadata.title.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_bind_text(statementHandle, 5, trackMetadata.artist.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_bind_text(statementHandle, 6, trackMetadata.album.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        sqlite3_bind_int(statementHandle, 7, trackMetadata.duration);
+        sqlite3_bind_int(statementHandle, 8, trackMetadata.track);
+        sqlite3_bind_int(statementHandle, 9, trackMetadata.year);
+        sqlite3_bind_text(statementHandle, 10, trackMetadata.genre.c_str(), -1,
+                          SQLITE_TRANSIENT);
+        if (sqlite3_step(statementHandle) != SQLITE_DONE) {
+          isSuccess = false;
+          break;
+        }
+        sqlite3_reset(statementHandle);
+      }
+      sqlite3_finalize(statementHandle);
+      statementHandle = nullptr;
+    } else {
+      isSuccess = false;
+    }
+  }
+  if (isSuccess) {
+    sqlite3_exec(pImpl->db(), "COMMIT", nullptr, nullptr, &errorText);
+  } else {
+    sqlite3_exec(pImpl->db(), "ROLLBACK", nullptr, nullptr, &errorText);
+    if (errorText) {
+      sqlite3_free(errorText);
+    }
+  }
+  return isSuccess;
 }

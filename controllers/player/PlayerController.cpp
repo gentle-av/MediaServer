@@ -1,11 +1,54 @@
 #include "PlayerController.h"
-#include <nlohmann/json.hpp>
+#include <iostream>
 
 PlayerController::PlayerController(
     App &app, std::shared_ptr<AudioPlaybackService> playbackService,
     std::shared_ptr<AudioOutputService> outputService)
     : RestController<App>(app), playbackService(playbackService),
       outputService(outputService) {}
+
+nlohmann::json
+PlayerController::jsonValueToNlohmann(const Json::Value &value) const {
+  nlohmann::json result;
+  if (value.isNull()) {
+    return result;
+  }
+  if (value.isBool()) {
+    return value.asBool();
+  }
+  if (value.isInt()) {
+    return value.asInt();
+  }
+  if (value.isUInt()) {
+    return value.asUInt();
+  }
+  if (value.isInt64()) {
+    return value.asInt64();
+  }
+  if (value.isUInt64()) {
+    return value.asUInt64();
+  }
+  if (value.isDouble()) {
+    return value.asDouble();
+  }
+  if (value.isString()) {
+    return value.asString();
+  }
+  if (value.isArray()) {
+    result = nlohmann::json::array();
+    for (const auto &item : value) {
+      result.push_back(jsonValueToNlohmann(item));
+    }
+    return result;
+  }
+  if (value.isObject()) {
+    for (const auto &key : value.getMemberNames()) {
+      result[key] = jsonValueToNlohmann(value[key]);
+    }
+    return result;
+  }
+  return result;
+}
 
 void PlayerController::register_all_routes() {
   app_.post("/api/audio/play", [this](const StringHttpRequest &) {
@@ -98,7 +141,8 @@ void PlayerController::register_all_routes() {
   });
   app_.get("/api/audio/state", [this](const StringHttpRequest &) {
     StringHttpResponse res;
-    nlohmann::json state = playbackService->getPlaybackState();
+    nlohmann::json state =
+        jsonValueToNlohmann(playbackService->getPlaybackState());
     nlohmann::json wrapped;
     wrapped["success"] = true;
     wrapped["data"] = state;
@@ -108,7 +152,8 @@ void PlayerController::register_all_routes() {
   });
   app_.get("/api/audio/time", [this](const StringHttpRequest &) {
     StringHttpResponse res;
-    nlohmann::json timeInfo = playbackService->getTimeInfo();
+    nlohmann::json timeInfo =
+        jsonValueToNlohmann(playbackService->getTimeInfo());
     nlohmann::json wrapped;
     wrapped["success"] = true;
     wrapped["data"] = timeInfo;

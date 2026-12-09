@@ -24,6 +24,7 @@ public:
 
 private:
   void eventLoop(std::stop_token stopToken);
+  void reshufflePreservingCurrent();
   CommandSenderFunc commandSender;
   LoadTrackFunc loadTrack;
   OnFinishedFunc onFinished;
@@ -32,7 +33,7 @@ private:
   std::vector<std::string> *tracksRef = nullptr;
   std::atomic<int> *currentIndexRef = nullptr;
   mpv_handle *mpvHandle = nullptr;
-  std::jthread worker;
   std::atomic<bool> running{false};
   std::mutex startMutex;
+  std::jthread worker;
 };

@@ -4,6 +4,62 @@
 #include <iostream>
 #include <random>
 
+void PlaylistManager::reshufflePreservingCurrent() {
+  if (currentPlaylist.size() < 2 || currentIndex < 0 ||
+      currentIndex >= static_cast<int>(currentPlaylist.size())) {
+    return;
+  }
+  MusicMetadata currentTrack = std::move(currentPlaylist[currentIndex]);
+  std::vector<MusicMetadata> others;
+  others.reserve(currentPlaylist.size() - 1);
+  for (int i = 0; i < static_cast<int>(currentPlaylist.size()); ++i) {
+    if (i != currentIndex) {
+      others.push_back(std::move(currentPlaylist[i]));
+    }
+  }
+  static std::random_device rd;
+  static std::mt19937 g(rd());
+  std::shuffle(others.begin(), others.end(), g);
+  size_t oi = 0;
+  for (int i = 0; i < static_cast<int>(currentPlaylist.size()); ++i) {
+    if (i == currentIndex) {
+      currentPlaylist[i] = std::move(currentTrack);
+    } else {
+      currentPlaylist[i] = std::move(others[oi++]);
+    }
+  }
+}
+
+bool PlaylistManager::adoptPlaylistPreservingCurrent(const Playlist &playlist) {
+  auto tracks = playlist.getAllTracks();
+  if (tracks.empty()) {
+    return false;
+  }
+  std::string currentPath;
+  if (currentIndex >= 0 &&
+      currentIndex < static_cast<int>(currentPlaylist.size())) {
+    currentPath = currentPlaylist[currentIndex].filePath;
+  }
+  currentPlaylist = std::move(tracks);
+  currentIndex = -1;
+  if (!currentPath.empty()) {
+    for (int i = 0; i < static_cast<int>(currentPlaylist.size()); ++i) {
+      if (currentPlaylist[i].filePath == currentPath) {
+        currentIndex = i;
+        break;
+      }
+    }
+  }
+  if (currentIndex < 0) {
+    int idx = playlist.getCurrentIndex();
+    if (idx < 0 || idx >= static_cast<int>(currentPlaylist.size())) {
+      idx = 0;
+    }
+    currentIndex = idx;
+  }
+  return true;
+}
+
 bool PlaylistManager::playPlaylist(const Playlist &playlist) {
   auto tracks = playlist.getAllTracks();
   if (tracks.empty()) {
@@ -11,14 +67,15 @@ bool PlaylistManager::playPlaylist(const Playlist &playlist) {
     return false;
   }
   stop();
-  currentPlaylist = tracks;
+  currentPlaylist = std::move(tracks);
   currentIndex = 0;
-  if (shuffled && currentPlaylist.size() > 1) {
-    std::random_device rd;
-    std::mt19937 g(rd());
-    std::shuffle(currentPlaylist.begin(), currentPlaylist.end(), g);
+  if (!loadTrack(0)) {
+    return false;
   }
-  return loadTrack(0);
+  if (shuffled) {
+    reshufflePreservingCurrent();
+  }
+  return true;
 }
 
 bool PlaylistManager::playPlaylist(Playlist &&playlist) {
@@ -30,12 +87,13 @@ bool PlaylistManager::playPlaylist(Playlist &&playlist) {
   stop();
   currentPlaylist = std::move(tracks);
   currentIndex = 0;
-  if (shuffled && currentPlaylist.size() > 1) {
-    std::random_device rd;
-    std::mt19937 g(rd());
-    std::shuffle(currentPlaylist.begin(), currentPlaylist.end(), g);
+  if (!loadTrack(0)) {
+    return false;
   }
-  return loadTrack(0);
+  if (shuffled) {
+    reshufflePreservingCurrent();
+  }
+  return true;
 }
 
 bool PlaylistManager::playTracks(const std::vector<MusicMetadata> &tracks) {
@@ -46,12 +104,13 @@ bool PlaylistManager::playTracks(const std::vector<MusicMetadata> &tracks) {
   stop();
   currentPlaylist = tracks;
   currentIndex = 0;
-  if (shuffled && currentPlaylist.size() > 1) {
-    std::random_device rd;
-    std::mt19937 g(rd());
-    std::shuffle(currentPlaylist.begin(), currentPlaylist.end(), g);
+  if (!loadTrack(0)) {
+    return false;
   }
-  return loadTrack(0);
+  if (shuffled) {
+    reshufflePreservingCurrent();
+  }
+  return true;
 }
 
 bool PlaylistManager::playTracks(std::vector<MusicMetadata> &&tracks) {
@@ -62,12 +121,13 @@ bool PlaylistManager::playTracks(std::vector<MusicMetadata> &&tracks) {
   stop();
   currentPlaylist = std::move(tracks);
   currentIndex = 0;
-  if (shuffled && currentPlaylist.size() > 1) {
-    std::random_device rd;
-    std::mt19937 g(rd());
-    std::shuffle(currentPlaylist.begin(), currentPlaylist.end(), g);
+  if (!loadTrack(0)) {
+    return false;
   }
-  return loadTrack(0);
+  if (shuffled) {
+    reshufflePreservingCurrent();
+  }
+  return true;
 }
 
 bool PlaylistManager::playFilePaths(const std::vector<std::string> &paths) {
@@ -81,15 +141,16 @@ bool PlaylistManager::playFilePaths(const std::vector<std::string> &paths) {
   for (const auto &path : paths) {
     MusicMetadata meta;
     meta.filePath = path;
-    currentPlaylist.push_back(meta);
+    currentPlaylist.push_back(std::move(meta));
   }
   currentIndex = 0;
-  if (shuffled && currentPlaylist.size() > 1) {
-    std::random_device rd;
-    std::mt19937 g(rd());
-    std::shuffle(currentPlaylist.begin(), currentPlaylist.end(), g);
+  if (!loadTrack(0)) {
+    return false;
   }
-  return loadTrack(0);
+  if (shuffled) {
+    reshufflePreservingCurrent();
+  }
+  return true;
 }
 
 bool PlaylistManager::loadTrack(int index) {
@@ -239,6 +300,9 @@ void PlaylistManager::setShuffleMode(bool enabled) {
   shuffled = enabled;
   std::cout << "[PlaylistManager] Shuffle mode: " << (enabled ? "ON" : "OFF")
             << std::endl;
+  if (enabled) {
+    reshufflePreservingCurrent();
+  }
 }
 
 void PlaylistManager::onTrackFinished() {

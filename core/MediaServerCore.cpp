@@ -25,6 +25,8 @@
 #include "repositories/PlaylistRepository.h"
 #include "services/books/BookService.h"
 #include "services/music/MetadataCache.h"
+#include "services/player/AudioOutputService.h"
+#include "services/player/AudioPlaybackService.h"
 #include "services/video/FileSystemService.h"
 #include "services/video/SubtitleService.h"
 
@@ -157,9 +159,7 @@ bool MediaServerCore::initializeControllers() {
   scanController = std::make_unique<MusicScanController>(
       *app, *musicRepo, *playlistRepo, config.musicDirectory);
   scanController->register_routes();
-  auto ipcClient = std::make_unique<MpvIpcClient>("");
-  auto playbackService =
-      std::make_shared<AudioPlaybackService>(std::move(ipcClient));
+  auto playbackService = std::make_shared<AudioPlaybackService>();
   auto outputService = std::make_shared<AudioOutputService>();
   playlistController = std::make_unique<PlaylistController>(
       *app, *playlistRepo, *musicRepo, playbackService);
@@ -210,7 +210,6 @@ bool MediaServerCore::initializeControllers() {
   authorInfoController =
       std::make_unique<AuthorInfoController>(*app, bookService, authorMetaPath);
   authorInfoController->register_routes();
-  return true;
   return true;
 }
 
