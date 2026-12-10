@@ -6,6 +6,7 @@
 #include <html-server/controllers/RestController.h>
 #include <html-server/templates/HttpResponse.h>
 #include <nlohmann/json.hpp>
+#include <string>
 
 class MusicLibraryController : public RestController<App> {
 public:
@@ -21,4 +22,6 @@ private:
   MusicRepository &musicRepository;
   std::shared_ptr<MetadataCache> metadataCache;
   StringHttpResponse handleListFiles(const StringHttpRequest &req);
+  StringHttpResponse handleStreamFile(const StringHttpRequest &req);
+  std::string detectAudioMimeType(const std::string &filePath) const;
 };
