@@ -279,10 +279,16 @@ Json::Value AudioPlaybackService::getPlaybackState() const {
   state["muted"] = isMuted();
   state["looping"] = isLooping();
   state["shuffled"] = isShuffled();
-  state["currentIndex"] = getCurrentIndex();
+  int idx = getCurrentIndex();
+  state["currentIndex"] = idx;
   {
     std::lock_guard<std::mutex> lock(mutex);
     state["trackCount"] = static_cast<int>(tracks.size());
+    if (idx >= 0 && idx < static_cast<int>(tracks.size())) {
+      state["currentTrackPath"] = tracks[idx];
+    } else {
+      state["currentTrackPath"] = "";
+    }
   }
   return state;
 }
