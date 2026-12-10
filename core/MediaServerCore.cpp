@@ -1,14 +1,12 @@
 #include "core/MediaServerCore.h"
 #include "controllers/albums/AlbumArtController.h"
 #include "controllers/albums/AlbumManagementController.h"
-#include "controllers/books/AuthorInfoController.h"
 #include "controllers/books/BookController.h"
 #include "controllers/books/BookScanController.h"
 #include "controllers/books/BookTocController.h"
 #include "controllers/books/BookmarkController.h"
 #include "controllers/music/MusicLibraryController.h"
 #include "controllers/music/MusicMetadataController.h"
-#include "controllers/music/MusicPlaybackController.h"
 #include "controllers/music/MusicScanController.h"
 #include "controllers/player/PlayerController.h"
 #include "controllers/playlists/PlaylistController.h"
@@ -170,9 +168,6 @@ bool MediaServerCore::initializeControllers() {
   metadataController = std::make_unique<MusicMetadataController>(
       *app, musicDb, cache, *musicRepo);
   metadataController->register_routes();
-  playbackController =
-      std::make_unique<MusicPlaybackController>(*app, musicDb, playbackService);
-  playbackController->register_routes();
   videoController = std::make_unique<VideoController>(
       *app, std::make_shared<Profiler>(*profiler));
   videoController->register_routes();
@@ -200,16 +195,6 @@ bool MediaServerCore::initializeControllers() {
   bookScanController->register_routes();
   bookTocController = std::make_unique<BookTocController>(*app, bookService);
   bookTocController->register_routes();
-  std::string authorMetaPath;
-  const char *envMeta = std::getenv("BOOKS_AUTHOR_META");
-  if (envMeta && *envMeta) {
-    authorMetaPath = envMeta;
-  } else {
-    authorMetaPath = config.databasePath + "/author-metadata.json";
-  }
-  authorInfoController =
-      std::make_unique<AuthorInfoController>(*app, bookService, authorMetaPath);
-  authorInfoController->register_routes();
   return true;
 }
 

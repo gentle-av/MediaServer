@@ -70,7 +70,6 @@ add_library(BookService SHARED services/books/BookService.cpp)
 add_library(BookController SHARED controllers/books/BookController.cpp)
 add_library(BookScanController SHARED controllers/books/BookScanController.cpp)
 add_library(BookTocController SHARED controllers/books/BookTocController.cpp)
-add_library(BookScanner SHARED services/books/BookScanner.cpp)
 add_library(BookRepository SHARED repositories/BookRepository.cpp)
 add_library(BookmarkController SHARED controllers/books/BookmarkController.cpp)
 add_library(BookContentService SHARED services/books/BookContentService.cpp)
@@ -83,39 +82,33 @@ target_link_libraries(BookDatabase ${commonLibs})
 target_link_libraries(BookService BookDatabase ${commonLibs})
 target_link_libraries(BookController BookService BookContentService BookTocService ${commonLibs})
 target_link_libraries(BookScanController BookRepository ${commonLibs})
-target_link_libraries(BookScanner BookDatabase Fb2MetadataExtractor ${commonLibs})
 target_link_libraries(BookRepository BookDatabase EventBus ${commonLibs})
-target_link_libraries(BookScanController BookRepository ${commonLibs})
 
 add_library(MetadataExtractor SHARED
     services/music/MetadataExtractor.cpp
     services/music/MetadataCache.cpp
 )
-add_library(MpvIpcClient SHARED services/player/MpvIpcClient.cpp)
 add_library(AudioPlaybackService SHARED services/player/AudioPlaybackService.cpp)
 add_library(AudioOutputService SHARED services/player/AudioOutputService.cpp)
 
 add_library(MusicRepository SHARED repositories/MusicRepository.cpp)
 add_library(PlaylistRepository SHARED repositories/PlaylistRepository.cpp)
 add_library(FileSystemService SHARED services/video/FileSystemService.cpp services/video/TrashHandler.cpp)
-add_library(PlaybackService SHARED services/video/PlaybackService.cpp services/video/PlaybackStatus.cpp services/player/AutoAdvanceTracker.cpp)
+add_library(PlaybackService SHARED services/video/PlaybackService.cpp services/video/PlaybackStatus.cpp)
 add_library(VideoControlHandler SHARED services/video/VideoControlHandler.cpp)
-add_library(PlaylistManager SHARED services/music/PlaylistManager.cpp)
 add_library(PowerService SHARED services/system/PowerService.cpp services/system/MonitorService.cpp)
 
 add_library(MusicScanController SHARED controllers/music/MusicScanController.cpp)
 add_library(MusicLibraryController SHARED controllers/music/MusicLibraryController.cpp)
 add_library(MusicMetadataController SHARED controllers/music/MusicMetadataController.cpp)
-add_library(MusicPlaybackController SHARED controllers/music/MusicPlaybackController.cpp)
 add_library(PlaylistController SHARED controllers/playlists/PlaylistController.cpp)
 add_library(PlayerController SHARED controllers/player/PlayerController.cpp services/player/AudioOutputSwitcher.cpp)
-add_library(VideoController SHARED controllers/video/VideoController.cpp services/video/StaticFileService.cpp)
+add_library(VideoController SHARED controllers/video/VideoController.cpp)
 add_library(PowerController SHARED controllers/power/PowerController.cpp)
 add_library(AlbumArtController SHARED controllers/albums/AlbumArtController.cpp)
 add_library(AlbumManagementController SHARED controllers/albums/AlbumManagementController.cpp)
 add_library(MonitorController SHARED controllers/system/MonitorController.cpp)
 add_library(SubtitleController SHARED controllers/video/SubtitleController.cpp)
-add_library(AuthorInfoController SHARED controllers/books/AuthorInfoController.cpp)
 add_library(MediaServerCore SHARED core/MediaServerCore.cpp)
 
 target_link_libraries(MusicRepository
@@ -127,8 +120,7 @@ target_link_libraries(MusicRepository
     EventBus
 )
 
-target_link_libraries(MpvIpcClient ${commonLibs})
-target_link_libraries(AudioPlaybackService MpvIpcClient ${commonLibs})
+target_link_libraries(AudioPlaybackService ${commonLibs})
 target_link_libraries(AudioOutputService AlsaMixer ${commonLibs})
 
 target_link_libraries(PlaylistDatabase Playlist)
@@ -138,18 +130,6 @@ target_link_libraries(PlaybackService FileSystemService ${commonLibs})
 target_link_libraries(VideoControlHandler PlaybackService FileSystemService AlsaMixer ${commonLibs})
 target_link_libraries(SubtitleController ${commonLibs})
 
-target_link_libraries(PlaylistManager
-    Playlist
-    PlaylistRepository
-    MusicRepository
-    VideoControlHandler
-    PlaybackService
-    FileSystemService
-    AlsaMixer
-    WpVolumeControl
-    ${commonLibs}
-)
-
 add_library(SubtitleTrackInfo SHARED ./models/SubtitleTrackInfo.cpp)
 add_library(SubtitleService SHARED ./services/video/SubtitleService.cpp)
 
@@ -157,7 +137,6 @@ target_link_libraries(Profiler ${commonLibs})
 target_link_libraries(MusicScanController MusicRepository PlaylistRepository ${commonLibs})
 target_link_libraries(MusicLibraryController MusicRepository ${commonLibs})
 target_link_libraries(MusicMetadataController MusicDatabase MetadataExtractor ${commonLibs})
-target_link_libraries(MusicPlaybackController MusicDatabase PlayerController ${commonLibs})
 target_link_libraries(PlaylistController PlaylistRepository MusicRepository ${commonLibs})
 target_link_libraries(PlayerController AudioPlaybackService AudioOutputService ${commonLibs} AlsaMixer)
 target_link_libraries(VideoController FileSystemService PlaybackService VideoControlHandler ${commonLibs})
@@ -169,14 +148,12 @@ target_link_libraries(MonitorController PowerService ${commonLibs})
 
 target_link_libraries(MediaServerCore
     PRIVATE
-    AuthorInfoController
     SubtitleService
     SubtitleController
     MusicLibraryController
     SubtitleTrackInfo
     MusicScanController
     MusicMetadataController
-    MusicPlaybackController
     PlaylistController
     PowerController
     PowerService
@@ -185,14 +162,12 @@ target_link_libraries(MediaServerCore
     Playlist
     PlaylistDatabase
     PlaylistRepository
-    PlaylistManager
     VideoControlHandler
     PlaybackService
     FileSystemService
     AlsaMixer
     WpVolumeControl
     MetadataExtractor
-    MpvIpcClient
     AudioPlaybackService
     AudioOutputService
     EventBus
@@ -208,7 +183,6 @@ target_link_libraries(MediaServerCore
     BookController
     BookmarkController
     Fb2MetadataExtractor
-    BookScanner
     BookRepository
     BookScanController
     BookTocController
@@ -226,13 +200,13 @@ install(TARGETS MediaServer RUNTIME DESTINATION bin/)
 install(TARGETS
     EventBus TagEditor MetadataExtractor MusicDatabase MkvAudioTrackInfo
     MusicRepository Playlist PlaylistDatabase PlaylistRepository FileSystemService
-    PlaybackService AlsaMixer VideoControlHandler PlaylistManager Profiler SubtitleTrackInfo
-    MpvIpcClient AudioPlaybackService AudioOutputService SubtitleService SubtitleController
-    MusicScanController MusicLibraryController MusicMetadataController MusicPlaybackController
+    PlaybackService AlsaMixer VideoControlHandler Profiler SubtitleTrackInfo
+    AudioPlaybackService AudioOutputService SubtitleService SubtitleController
+    MusicScanController MusicLibraryController MusicMetadataController
     PlaylistController PlayerController VideoController PowerService PowerController
     AlbumArtController AlbumManagementController MonitorController MediaServerCore WpVolumeControl
     Fb2MetadataExtractor BookmarkController BookController BookService BookDatabase
-    BookScanner BookRepository BookScanController AuthorInfoController BookContentService Fb2Parser
+    BookRepository BookScanController BookContentService Fb2Parser
     BookTocService BookTocController
     LIBRARY DESTINATION lib/media-explorer/
 )
@@ -255,8 +229,8 @@ add_custom_command(
     $ENV{HOME}/.local/share/media-explorer/config.json
 )
 add_custom_command(
-TARGET MediaServer POST_BUILD
-COMMAND ${CMAKE_COMMAND} -E copy_if_different
-${CMAKE_CURRENT_SOURCE_DIR}/config/config.json
-${CMAKE_CURRENT_BINARY_DIR}/config.json
+    TARGET MediaServer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_CURRENT_SOURCE_DIR}/config/config.json
+    ${CMAKE_CURRENT_BINARY_DIR}/config.json
 )

@@ -19,7 +19,6 @@ class PowerController;
 class AlbumArtController;
 class AlbumManagementController;
 class MusicMetadataController;
-class MusicPlaybackController;
 class MonitorController;
 class SubtitleController;
 class BookDatabase;
@@ -28,7 +27,6 @@ class BookController;
 class BookmarkController;
 class BookRepository;
 class BookScanController;
-class AuthorInfoController;
 class BookTocController;
 
 class MediaServerCore {
@@ -66,7 +64,6 @@ private:
   std::unique_ptr<AlbumArtController> albumArtController;
   std::unique_ptr<AlbumManagementController> albumManagementController;
   std::unique_ptr<MusicMetadataController> metadataController;
-  std::unique_ptr<MusicPlaybackController> playbackController;
   std::unique_ptr<MonitorController> monitorController;
   std::unique_ptr<SubtitleController> subtitleController;
   std::shared_ptr<BookDatabase> bookDb;
@@ -76,7 +73,6 @@ private:
   std::shared_ptr<BookRepository> bookRepo;
   std::unique_ptr<BookScanController> bookScanController;
   std::unique_ptr<BookTocController> bookTocController;
-  std::unique_ptr<AuthorInfoController> authorInfoController;
   std::atomic<bool> running{true};
   std::jthread mainLoopThread;
 };
