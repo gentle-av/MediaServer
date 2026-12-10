@@ -13,10 +13,6 @@ void PowerController::init(std::shared_ptr<Profiler> profiler) {
 }
 
 void PowerController::register_all_routes() {
-  app_.post("/api/adb/kill-server",
-            [this](const StringHttpRequest &req) -> StringHttpResponse {
-              return handleAdbKillServer(req);
-            });
   app_.post("/api/adb/start-server",
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleAdbStartServer(req);
@@ -29,18 +25,10 @@ void PowerController::register_all_routes() {
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleAdbKeyEvent(req);
             });
-  app_.get("/api/adb/state",
-           [this](const StringHttpRequest &req) -> StringHttpResponse {
-             return handleAdbGetState(req);
-           });
   app_.post("/api/system/sleep",
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleSystemSleep(req);
             });
-  app_.get("/api/power/status",
-           [this](const StringHttpRequest &req) -> StringHttpResponse {
-             return handleGetPowerStatus(req);
-           });
   app_.get("/api/power/tv-state",
            [this](const StringHttpRequest &req) -> StringHttpResponse {
              return handleGetTVPowerState(req);
@@ -58,14 +46,6 @@ PowerController::parseJsonBody(const StringHttpRequest &req) const {
   } catch (...) {
     return nlohmann::json();
   }
-}
-
-std::string
-PowerController::getQueryParam(const StringHttpRequest &req,
-                               const std::string &key,
-                               const std::string &defaultValue) const {
-  auto value = req.getQuery(key);
-  return value.empty() ? defaultValue : value;
 }
 
 nlohmann::json
@@ -114,25 +94,6 @@ Json::Value PowerController::jsonResponse(bool success,
     resp["data"] = data;
   }
   return resp;
-}
-
-StringHttpResponse
-PowerController::handleAdbKillServer(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    Json::Value result = m_service->adbKillServer();
-    nlohmann::json response = jsonValueToNlohmann(
-        jsonResponse(result["success"].asBool(), result["message"].asString()));
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
 }
 
 StringHttpResponse
@@ -214,55 +175,12 @@ PowerController::handleAdbKeyEvent(const StringHttpRequest &req) {
 }
 
 StringHttpResponse
-PowerController::handleAdbGetState(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    Json::Value result = m_service->adbGetState();
-    Json::Value data;
-    data["state"] = result["state"];
-    data["connected"] = result["connected"];
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse(true, "", data));
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
-}
-
-StringHttpResponse
 PowerController::handleSystemSleep(const StringHttpRequest &req) {
   StringHttpResponse res;
   try {
     Json::Value result = m_service->systemSleep();
     nlohmann::json response = jsonValueToNlohmann(
         jsonResponse(result["success"].asBool(), result["message"].asString()));
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
-}
-
-StringHttpResponse
-PowerController::handleGetPowerStatus(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    Json::Value result = m_service->getPowerStatus();
-    Json::Value data;
-    data["tv_connected"] = result["tv_connected"];
-    data["tv_address"] = result["tv_address"];
-    data["media_player_running"] = result["media_player_running"];
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse(true, "", data));
     res.setJsonContent(response.dump());
     res.setStatus(200);
   } catch (const std::exception &e) {
