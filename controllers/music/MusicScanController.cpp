@@ -7,21 +7,10 @@ MusicScanController::MusicScanController(App &app, MusicRepository &repo,
       playlistRepository(playlistRepo), musicDirectory(musicDir) {}
 
 nlohmann::json
-MusicScanController::handleForceRescan(const StringHttpRequest &req,
-                                       const std::string &targetDir) {
-  nlohmann::json response = this->success_response("Force rescan started");
-  response["scanning"] = true;
-  response["directory"] = targetDir;
-  return response;
-}
-
-nlohmann::json
 MusicScanController::handleRemoveMissing(const StringHttpRequest &req) {
-  StringHttpResponse res;
   if (musicRepository.isScanning()) {
     auto error = this->error_response(409, "Scan already in progress");
-    res.setStatus(409);
-    res.setJsonContent(error.dump());
+    error["scanning"] = false;
     return error;
   }
   std::string targetDir = musicDirectory;
@@ -31,7 +20,10 @@ MusicScanController::handleRemoveMissing(const StringHttpRequest &req) {
   }
   musicRepository.scanMusicDirectoryAsync(targetDir,
                                           [](int total, int processed) {});
-  return this->handleForceRescan(req, targetDir);
+  nlohmann::json response = this->success_response("Force rescan started");
+  response["scanning"] = true;
+  response["directory"] = targetDir;
+  return response;
 }
 
 nlohmann::json
@@ -59,11 +51,8 @@ MusicScanController::handleStartScan(const StringHttpRequest &req) {
   }
   scanTotal = 0;
   scanProcessed = 0;
-  scanAdded = 0;
-  scanErrors = 0;
   scanFinished = false;
   scanSuccess = true;
-  scanRunning = true;
   auto future = musicRepository.scanMusicDirectoryAsync(
       targetDir, [this](int total, int processed) {
         scanTotal = total;
@@ -73,7 +62,6 @@ MusicScanController::handleStartScan(const StringHttpRequest &req) {
     bool ok = future.get();
     scanSuccess = ok;
     scanFinished = true;
-    scanRunning = false;
   }).detach();
   nlohmann::json resp = this->success_response("Scan started");
   resp["scanning"] = true;
@@ -84,7 +72,7 @@ MusicScanController::handleStartScan(const StringHttpRequest &req) {
 nlohmann::json
 MusicScanController::handleScanStatus(const StringHttpRequest &req) {
   nlohmann::json resp;
-  resp["success"] = true; // HTTP-запрос ок
+  resp["success"] = true;
   resp["scanning"] = musicRepository.isScanning();
   resp["finished"] = scanFinished.load();
   resp["scan_result"] = scanSuccess.load() ? "ok" : "error";
@@ -97,45 +85,18 @@ MusicScanController::handleScanStatus(const StringHttpRequest &req) {
 }
 
 void MusicScanController::register_all_routes() {
-  this->app_.post(
-      "/api/music/remove-missing",
-      [this](const StringHttpRequest &req) -> StringHttpResponse {
-        StringHttpResponse res;
-        auto result = handleRemoveMissing(req);
-        if (result.contains("scanning") && !result["scanning"].get<bool>()) {
-          res.setStatus(409);
-          res.setJsonContent(result.dump());
-          return res;
-        }
-        auto response = this->success_response("Force rescan started");
-        response["scanning"] = true;
-        std::string targetDir = musicDirectory;
-        auto queryDir = req.getQuery("dir");
-        if (!queryDir.empty()) {
-          targetDir = queryDir;
-        }
-        response["directory"] = targetDir;
-        res.setJsonContent(response.dump());
-        res.setStatus(200);
-        return res;
-      });
-  this->app_.post("/api/music/validate-playlists",
+  this->app_.post("/api/music/remove-missing",
                   [this](const StringHttpRequest &req) -> StringHttpResponse {
                     StringHttpResponse res;
-                    try {
-                      int totalPlaylists =
-                          playlistRepository.getAllPlaylistNames().size();
-                      playlistRepository.validateAllPlaylists();
-                      nlohmann::json response =
-                          this->success_response("Playlists validated");
-                      response["total_playlists"] = totalPlaylists;
-                      res.setJsonContent(response.dump());
-                      res.setStatus(200);
-                    } catch (const std::exception &e) {
-                      auto error = this->error_response(500, e.what());
-                      res.setStatus(500);
-                      res.setJsonContent(error.dump());
+                    auto result = handleRemoveMissing(req);
+                    if (result.contains("scanning") &&
+                        !result["scanning"].get<bool>()) {
+                      res.setStatus(409);
+                      res.setJsonContent(result.dump());
+                      return res;
                     }
+                    res.setJsonContent(result.dump());
+                    res.setStatus(200);
                     return res;
                   });
   this->app_.post("/api/music/scan",
