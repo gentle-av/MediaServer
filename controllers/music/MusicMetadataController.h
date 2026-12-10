@@ -23,12 +23,6 @@ private:
   std::shared_ptr<MusicDatabase> db;
   std::shared_ptr<MetadataCache> cache;
   MusicRepository &musicRepository;
-
-  StringHttpResponse handleGetFileMetadata(const StringHttpRequest &req);
-  StringHttpResponse handleRefreshFileMetadata(const StringHttpRequest &req);
   StringHttpResponse handleUpdateFileTags(const StringHttpRequest &req);
   StringHttpResponse handleGetDatabaseStats(const StringHttpRequest &req);
-  std::string getQueryParam(const StringHttpRequest &req,
-                            const std::string &key,
-                            const std::string &defaultValue = "");
 };
