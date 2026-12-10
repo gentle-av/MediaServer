@@ -6,7 +6,6 @@
 #include "services/video/PlaybackStatus.h"
 #include "services/video/TrashHandler.h"
 #include "services/video/VideoControlHandler.h"
-
 std::string VideoController::activeSocket = "";
 
 VideoController::VideoController(App &app, std::shared_ptr<Profiler> profiler)
@@ -37,10 +36,6 @@ void VideoController::register_all_routes() {
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleOpenVideo(req);
             });
-  app_.post("/api/open-audio",
-            [this](const StringHttpRequest &req) -> StringHttpResponse {
-              return handleOpenAudio(req);
-            });
   app_.post("/api/trash",
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleMoveToTrash(req);
@@ -57,21 +52,9 @@ void VideoController::register_all_routes() {
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleSeekMpv(req);
             });
-  app_.post("/api/mpv/seek-fast",
-            [this](const StringHttpRequest &req) -> StringHttpResponse {
-              return handleFastSeek(req);
-            });
-  app_.get("/api/mpv/property/{name}",
-           [this](const StringHttpRequest &req) -> StringHttpResponse {
-             return handleGetMpvProperty(req);
-           });
   app_.post("/api/video/close",
             [this](const StringHttpRequest &req) -> StringHttpResponse {
               return handleCloseVideo(req);
-            });
-  app_.post("/api/video/forceStop",
-            [this](const StringHttpRequest &req) -> StringHttpResponse {
-              return handleForceStopVideo(req);
             });
   app_.post("/api/delete-directory",
             [this](const StringHttpRequest &req) -> StringHttpResponse {
@@ -89,20 +72,6 @@ VideoController::getQueryParam(const StringHttpRequest &req,
                                const std::string &defaultValue) const {
   auto value = req.getQuery(key);
   return value.empty() ? defaultValue : value;
-}
-
-int VideoController::getQueryParamInt(const StringHttpRequest &req,
-                                      const std::string &key,
-                                      int defaultValue) const {
-  auto value = req.getQuery(key);
-  if (value.empty()) {
-    return defaultValue;
-  }
-  try {
-    return std::stoi(value);
-  } catch (...) {
-    return defaultValue;
-  }
 }
 
 nlohmann::json
@@ -221,9 +190,6 @@ VideoController::handleListFiles(const StringHttpRequest &req) {
 
 StringHttpResponse
 VideoController::handleOpenVideo(const StringHttpRequest &req) {
-  auto start = std::chrono::steady_clock::now();
-  std::cout << "[PERF] [VideoController::handleOpenVideo] HTTP Request Received"
-            << std::endl;
   StringHttpResponse res;
   try {
     auto json = parseJsonBody(req);
@@ -247,53 +213,6 @@ VideoController::handleOpenVideo(const StringHttpRequest &req) {
     std::string socket = activeSocket;
     Json::Value jsonResponse =
         VideoControlHandler::getInstance().handleOpen(path, socket, false);
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse);
-    if (response.value("success", false)) {
-      activeSocket = socket;
-      PlaybackService::getInstance().setActiveSocket(socket);
-    }
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  auto end = std::chrono::steady_clock::now();
-  auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
-                  .count();
-  std::cout << "[PERF] [VideoController::handleOpenVideo] HTTP Response Ready: "
-            << diff << " ms" << std::endl;
-  return res;
-}
-
-StringHttpResponse
-VideoController::handleOpenAudio(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    auto json = parseJsonBody(req);
-    if (json.is_null() || !json.contains("path") || !json["path"].is_string()) {
-      nlohmann::json response;
-      response["success"] = false;
-      response["error"] = "No path provided";
-      res.setJsonContent(response.dump());
-      res.setStatus(400);
-      return res;
-    }
-    std::string path = json["path"].get<std::string>();
-    if (path.empty()) {
-      nlohmann::json response;
-      response["success"] = false;
-      response["error"] = "Empty path provided";
-      res.setJsonContent(response.dump());
-      res.setStatus(400);
-      return res;
-    }
-    std::string socket = activeSocket;
-    Json::Value jsonResponse =
-        VideoControlHandler::getInstance().handleOpen(path, socket, true);
     nlohmann::json response = jsonValueToNlohmann(jsonResponse);
     if (response.value("success", false)) {
       activeSocket = socket;
@@ -471,84 +390,11 @@ VideoController::handleSeekMpv(const StringHttpRequest &req) {
 }
 
 StringHttpResponse
-VideoController::handleFastSeek(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    auto json = parseJsonBody(req);
-    if (json.is_null() || !json.contains("time")) {
-      nlohmann::json response;
-      response["success"] = false;
-      response["error"] = "Missing 'time' parameter";
-      res.setJsonContent(response.dump());
-      res.setStatus(400);
-      return res;
-    }
-    double seekTime = json["time"].get<double>();
-    if (seekTime < 0) {
-      seekTime = 0;
-    }
-    Json::Value jsonResponse =
-        VideoControlHandler::getInstance().handleSeek(seekTime, activeSocket);
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse);
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
-}
-
-StringHttpResponse
-VideoController::handleGetMpvProperty(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    std::string propertyName = req.getParam("name");
-    Json::Value jsonResponse =
-        VideoControlHandler::getInstance().handleGetProperty(propertyName,
-                                                             activeSocket);
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse);
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
-}
-
-StringHttpResponse
 VideoController::handleCloseVideo(const StringHttpRequest &req) {
   StringHttpResponse res;
   try {
     Json::Value jsonResponse =
         VideoControlHandler::getInstance().handleClose(activeSocket);
-    nlohmann::json response = jsonValueToNlohmann(jsonResponse);
-    PlaybackService::getInstance().setActiveSocket("");
-    res.setJsonContent(response.dump());
-    res.setStatus(200);
-  } catch (const std::exception &e) {
-    nlohmann::json response;
-    response["success"] = false;
-    response["error"] = e.what();
-    res.setJsonContent(response.dump());
-    res.setStatus(500);
-  }
-  return res;
-}
-
-StringHttpResponse
-VideoController::handleForceStopVideo(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    Json::Value jsonResponse =
-        VideoControlHandler::getInstance().handleForceStop(activeSocket);
     nlohmann::json response = jsonValueToNlohmann(jsonResponse);
     PlaybackService::getInstance().setActiveSocket("");
     res.setJsonContent(response.dump());
