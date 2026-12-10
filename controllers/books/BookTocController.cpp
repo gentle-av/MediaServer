@@ -1,5 +1,4 @@
 #include "BookTocController.h"
-#include "../../services/books/BookContentService.h"
 
 BookTocController::BookTocController(App &app,
                                      std::shared_ptr<BookService> service)
@@ -10,10 +9,6 @@ void BookTocController::register_all_routes() {
                  [this](const StringHttpRequest &req) -> StringHttpResponse {
                    return this->handleGetBookToc(req);
                  });
-  this->app_.post("/api/books/toc/refresh",
-                  [this](const StringHttpRequest &req) -> StringHttpResponse {
-                    return this->handleRefreshBookToc(req);
-                  });
 }
 
 StringHttpResponse
@@ -51,34 +46,6 @@ BookTocController::handleGetBookToc(const StringHttpRequest &req) {
     res.setJsonContent(
         resp.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     res.setStatus(200);
-  } catch (const std::exception &e) {
-    res.setStatus(500);
-    res.setJsonContent(this->error_response(500, e.what()).dump());
-  }
-  return res;
-}
-
-StringHttpResponse
-BookTocController::handleRefreshBookToc(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  try {
-    auto json = nlohmann::json::parse(req.getBodyString());
-    std::string path = json.value("path", "");
-    if (path.empty()) {
-      res.setStatus(400);
-      res.setJsonContent(this->error_response(400, "Missing path").dump());
-      return res;
-    }
-    BookContentService::getInstance().invalidateCache(path);
-    if (bookService->refreshBookToc(path)) {
-      res.setJsonContent(this->success_response("TOC refreshed").dump());
-      res.setStatus(200);
-    } else {
-      res.setJsonContent(
-          this->error_response(404, "File not found or failed to parse")
-              .dump());
-      res.setStatus(404);
-    }
   } catch (const std::exception &e) {
     res.setStatus(500);
     res.setJsonContent(this->error_response(500, e.what()).dump());

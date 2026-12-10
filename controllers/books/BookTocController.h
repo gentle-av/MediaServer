@@ -18,5 +18,4 @@ protected:
 private:
   std::shared_ptr<BookService> bookService;
   StringHttpResponse handleGetBookToc(const StringHttpRequest &req);
-  StringHttpResponse handleRefreshBookToc(const StringHttpRequest &req);
 };
