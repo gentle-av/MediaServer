@@ -3,6 +3,18 @@
 #include <filesystem>
 namespace fs = std::filesystem;
 
+AlbumManagementController::AlbumManagementController(
+    App &app, std::shared_ptr<MusicDatabase> db,
+    std::shared_ptr<MetadataCache> cache, MusicRepository &repo)
+    : RestController<App>(app), db(db), cache(cache), musicRepository(repo) {}
+
+void AlbumManagementController::register_all_routes() {
+  this->app_.post("/api/music/delete-album",
+                  [this](const StringHttpRequest &req) -> StringHttpResponse {
+                    return this->handleDeleteAlbum(req);
+                  });
+}
+
 StringHttpResponse
 AlbumManagementController::handleDeleteAlbum(const StringHttpRequest &req) {
   StringHttpResponse response;
@@ -102,18 +114,6 @@ AlbumManagementController::handleDeleteAlbum(const StringHttpRequest &req) {
   return response;
 }
 
-AlbumManagementController::AlbumManagementController(
-    App &app, std::shared_ptr<MusicDatabase> db,
-    std::shared_ptr<MetadataCache> cache, MusicRepository &repo)
-    : RestController<App>(app), db(db), cache(cache), musicRepository(repo) {}
-
-void AlbumManagementController::register_all_routes() {
-  this->app_.post("/api/music/delete-album",
-                  [this](const StringHttpRequest &req) -> StringHttpResponse {
-                    return this->handleDeleteAlbum(req);
-                  });
-}
-
 nlohmann::json
 AlbumManagementController::parseJsonBody(const StringHttpRequest &req) const {
   try {
@@ -121,32 +121,4 @@ AlbumManagementController::parseJsonBody(const StringHttpRequest &req) const {
   } catch (...) {
     return nlohmann::json();
   }
-}
-
-void AlbumManagementController::logAlbumState(const std::string &tag,
-                                              const std::string &album,
-                                              const std::string &artist) {
-  std::cerr << "[DEL_ALBUM][" << tag << "] album='" << album << "' artist='"
-            << artist << "'" << std::endl;
-  auto tracksInDb = db->getTracksByAlbumRaw(album, artist);
-  std::cerr << "[DEL_ALBUM][" << tag << "] tracksInDb=" << tracksInDb.size()
-            << std::endl;
-  for (const auto &t : tracksInDb) {
-    bool exists = fs::exists(t.filePath);
-    std::cerr << "[DEL_ALBUM][" << tag << "]   db: '" << t.filePath
-              << "' fsExists=" << exists << std::endl;
-  }
-  auto albumsInDb = db->getAlbumsRaw("");
-  std::cerr << "[DEL_ALBUM][" << tag
-            << "] totalAlbumsInDb=" << albumsInDb.size() << std::endl;
-  bool albumPresent = false;
-  for (const auto &[a, ar, y] : albumsInDb) {
-    if (a == album && ar == artist) {
-      albumPresent = true;
-      std::cerr << "[DEL_ALBUM][" << tag << "]   albumPresent: '" << a
-                << "' / '" << ar << "'" << std::endl;
-    }
-  }
-  std::cerr << "[DEL_ALBUM][" << tag
-            << "] albumPresentInAlbumsRaw=" << albumPresent << std::endl;
 }
