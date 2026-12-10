@@ -1,4 +1,5 @@
 #pragma once
+
 #include "../../repositories/BookRepository.h"
 #include <atomic>
 #include <html-server/app/App.h>
@@ -20,9 +21,6 @@ private:
   std::atomic<int> scanProcessed{0};
   std::atomic<bool> scanFinished{false};
   std::atomic<bool> scanSuccess{true};
-
   nlohmann::json handleStartScan(const StringHttpRequest &req);
   nlohmann::json handleScanStatus(const StringHttpRequest &req);
-  nlohmann::json handleRemoveMissing(const StringHttpRequest &req);
-  nlohmann::json handleStopScan(const StringHttpRequest &req);
 };
