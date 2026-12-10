@@ -1,7 +1,5 @@
 #include "AlbumArtController.h"
 #include <filesystem>
-#include <iostream>
-
 namespace fs = std::filesystem;
 
 AlbumArtController::AlbumArtController(App &app,
@@ -10,10 +8,6 @@ AlbumArtController::AlbumArtController(App &app,
     : RestController<App>(app), db(db), musicRepository(repo) {}
 
 void AlbumArtController::register_all_routes() {
-  this->app_.get("/api/music/albumart",
-                 [this](const StringHttpRequest &req) -> StringHttpResponse {
-                   return this->handleGetAlbumArt(req);
-                 });
   this->app_.get("/api/music/albumart/by-album",
                  [this](const StringHttpRequest &req) -> StringHttpResponse {
                    return this->handleGetAlbumArtByAlbum(req);
@@ -21,10 +15,6 @@ void AlbumArtController::register_all_routes() {
   this->app_.post("/api/music/upload-album-art",
                   [this](const StringHttpRequest &req) -> StringHttpResponse {
                     return this->handleUploadAlbumArt(req);
-                  });
-  this->app_.post("/api/music/albumart/delete",
-                  [this](const StringHttpRequest &req) -> StringHttpResponse {
-                    return this->handleDeleteAlbumArt(req);
                   });
 }
 
@@ -47,31 +37,19 @@ AlbumArtController::handleGetAlbumArtByAlbum(const StringHttpRequest &req) {
   if (!filePath.empty()) {
     auto albumArt = db->getAlbumArt(filePath);
     if (!albumArt.data.empty()) {
-      return createImageResponse(albumArt.data, req);
+      return createImageResponse(albumArt.data);
     }
   }
   auto tracks = db->getTracksByAlbumRaw(album, artistFilter);
   for (const auto &track : tracks) {
     auto albumArt = db->getAlbumArt(track.filePath);
     if (!albumArt.data.empty()) {
-      return createImageResponse(albumArt.data, req);
+      return createImageResponse(albumArt.data);
     }
   }
   res.setStatus(404);
   res.setJsonContent("{\"error\":\"Album art not found\"}");
   return res;
-}
-
-StringHttpResponse
-AlbumArtController::handleGetAlbumArt(const StringHttpRequest &req) {
-  StringHttpResponse res;
-  std::string filePath = this->getQueryParam(req, "path");
-  if (filePath.empty()) {
-    res.setStatus(404);
-    return res;
-  }
-  auto albumArt = db->getAlbumArt(filePath);
-  return createImageResponse(albumArt.data, req);
 }
 
 StringHttpResponse
@@ -112,44 +90,8 @@ AlbumArtController::handleUploadAlbumArt(const StringHttpRequest &req) {
 }
 
 StringHttpResponse
-AlbumArtController::handleDeleteAlbumArt(const StringHttpRequest &req) {
+AlbumArtController::createImageResponse(const std::vector<char> &artData) {
   StringHttpResponse res;
-  auto json = parseJsonBody(req);
-  if (json.is_null() || !json.contains("path")) {
-    res.setStatus(400);
-    res.setJsonContent(
-        this->error_response(400, "Missing 'path' parameter").dump());
-    return res;
-  }
-  std::string filePath = json["path"].get<std::string>();
-  if (!fs::exists(filePath)) {
-    res.setStatus(404);
-    res.setJsonContent(this->error_response(404, "File does not exist").dump());
-    return res;
-  }
-  try {
-    fs::remove(filePath);
-  } catch (...) {
-    res.setStatus(500);
-    res.setJsonContent(
-        this->error_response(500, "Failed to remove album art file").dump());
-    return res;
-  }
-  db->removeAlbumArt(filePath);
-  musicRepository.invalidateAll();
-  nlohmann::json responseData;
-  responseData["success"] = true;
-  responseData["path"] = filePath;
-  res.setStatus(200);
-  res.setJsonContent(responseData.dump());
-  return res;
-}
-
-StringHttpResponse
-AlbumArtController::createImageResponse(const std::vector<char> &artData,
-                                        const StringHttpRequest &req) {
-  StringHttpResponse res;
-  std::string albumName = req.getQuery("album");
   if (artData.empty()) {
     res.setStatus(404);
     return res;
@@ -184,13 +126,9 @@ AlbumArtController::getQueryParam(const StringHttpRequest &req,
 
 nlohmann::json
 AlbumArtController::parseJsonBody(const StringHttpRequest &req) const {
-  std::string body = req.getBodyString();
-  std::cerr << "[AlbumArt] body size = " << body.size() << std::endl;
-  std::cerr << "[AlbumArt] body head = " << body.substr(0, 200) << std::endl;
   try {
-    return nlohmann::json::parse(body);
-  } catch (const std::exception &e) {
-    std::cerr << "[AlbumArt] JSON parse error: " << e.what() << std::endl;
+    return nlohmann::json::parse(req.getBodyString());
+  } catch (...) {
     return nlohmann::json();
   }
 }
