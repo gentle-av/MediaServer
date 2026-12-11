@@ -15,6 +15,10 @@ private:
   std::atomic<int> scanProcessed{0};
   std::atomic<bool> scanFinished{false};
   std::atomic<bool> scanSuccess{true};
+  std::atomic<int> embedTotal{0};
+  std::atomic<int> embedProcessed{0};
+  std::atomic<bool> embedFinished{false};
+  std::atomic<bool> embedSuccess{true};
 
 public:
   explicit MusicScanController(App &app, MusicRepository &repo,
@@ -29,4 +33,6 @@ private:
   nlohmann::json handleRemoveMissing(const StringHttpRequest &req);
   nlohmann::json handleStartScan(const StringHttpRequest &req);
   nlohmann::json handleScanStatus(const StringHttpRequest &req);
+  nlohmann::json handleStartEmbeddingIndex(const StringHttpRequest &req);
+  nlohmann::json handleEmbeddingIndexStatus(const StringHttpRequest &req);
 };

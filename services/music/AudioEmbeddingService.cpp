@@ -1,12 +1,9 @@
 #include "AudioEmbeddingService.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
 #include <random>
-#include <sys/wait.h>
-#include <unistd.h>
 
 size_t AudioEmbeddingService::writeCallback(void *contents, size_t size,
                                             size_t nmemb, void *userp) {
@@ -16,83 +13,41 @@ size_t AudioEmbeddingService::writeCallback(void *contents, size_t size,
   return totalSize;
 }
 
-std::vector<unsigned char>
-AudioEmbeddingService::extractWavSnippet(const std::string &path) {
-  std::vector<unsigned char> buffer;
-  int pipefd[2];
-  if (pipe(pipefd) == -1) {
-    return buffer;
-  }
-  pid_t pid = fork();
-  if (pid == -1) {
-    close(pipefd[0]);
-    close(pipefd[1]);
-    return buffer;
-  }
-  if (pid == 0) {
-    close(pipefd[0]);
-    dup2(pipefd[1], STDOUT_FILENO);
-    close(pipefd[1]);
-    execlp("ffmpeg", "ffmpeg", "-v", "quiet", "-ss", "30", "-i", path.c_str(),
-           "-t", "15", "-ar", "16000", "-ac", "1", "-f", "wav", "-", nullptr);
-    _exit(127);
-  }
-  close(pipefd[1]);
-  unsigned char chunk[4096];
-  ssize_t bytesRead = 0;
-  while ((bytesRead = read(pipefd[0], chunk, sizeof(chunk))) > 0) {
-    buffer.insert(buffer.end(), chunk, chunk + bytesRead);
-  }
-  close(pipefd[0]);
-  int status = 0;
-  waitpid(pid, &status, 0);
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-    buffer.clear();
-  }
-  return buffer;
-}
-
 std::string
-AudioEmbeddingService::encodeBase64(const std::vector<unsigned char> &data) {
-  static const char table[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string out;
-  out.reserve(((data.size() + 2) / 3) * 4);
-  size_t i = 0;
-  while (i + 2 < data.size()) {
-    unsigned int val = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
-    out.push_back(table[(val >> 18) & 0x3F]);
-    out.push_back(table[(val >> 12) & 0x3F]);
-    out.push_back(table[(val >> 6) & 0x3F]);
-    out.push_back(table[val & 0x3F]);
-    i += 3;
+AudioEmbeddingService::buildTrackDescription(const MusicMetadata &metadata) {
+  std::string desc;
+  if (!metadata.artist.empty() && metadata.artist != "Unknown") {
+    desc += "Artist: " + metadata.artist + ". ";
   }
-  if (i < data.size()) {
-    unsigned int val = data[i] << 16;
-    if (i + 1 < data.size()) {
-      val |= data[i + 1] << 8;
-    }
-    out.push_back(table[(val >> 18) & 0x3F]);
-    out.push_back(table[(val >> 12) & 0x3F]);
-    out.push_back((i + 1 < data.size()) ? table[(val >> 6) & 0x3F] : '=');
-    out.push_back('=');
+  if (!metadata.title.empty() && metadata.title != "Unknown") {
+    desc += "Track: " + metadata.title + ". ";
   }
-  return out;
+  if (!metadata.album.empty() && metadata.album != "Unknown") {
+    desc += "Album: " + metadata.album + ". ";
+  }
+  if (!metadata.genre.empty() && metadata.genre != "Unknown") {
+    desc += "Genre: " + metadata.genre + ". ";
+  }
+  if (metadata.year > 0) {
+    desc += "Year: " + std::to_string(metadata.year) + ".";
+  }
+  if (desc.empty()) {
+    desc = metadata.filePath;
+  }
+  return desc;
 }
 
 std::vector<float>
-AudioEmbeddingService::computeAudioEmbedding(const std::string &filePath,
-                                             const std::string &ollamaUrl,
-                                             const std::string &model) {
-  auto wavBytes = extractWavSnippet(filePath);
-  if (wavBytes.empty()) {
+AudioEmbeddingService::computeMetadataEmbedding(const MusicMetadata &metadata,
+                                                const std::string &ollamaUrl,
+                                                const std::string &model) {
+  std::string description = buildTrackDescription(metadata);
+  if (description.empty()) {
     return {};
   }
-  std::string b64 = encodeBase64(wavBytes);
   nlohmann::json payload;
   payload["model"] = model;
-  payload["input"] = "";
-  payload["audio"] = nlohmann::json::array({b64});
+  payload["input"] = description;
   std::string body = payload.dump();
   CURL *curl = curl_easy_init();
   if (!curl) {
@@ -107,7 +62,7 @@ AudioEmbeddingService::computeAudioEmbedding(const std::string &filePath,
   curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCallback);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseString);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 60L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
   CURLcode res = curl_easy_perform(curl);
   curl_slist_free_all(headers);
   curl_easy_cleanup(curl);
@@ -174,4 +129,46 @@ std::string AudioEmbeddingService::findNextRecommendedTrack(
   static std::mt19937 gen(rd());
   std::uniform_int_distribution<int> dist(0, limit - 1);
   return scored[dist(gen)].second;
+}
+
+std::vector<std::string> AudioEmbeddingService::findRecommendedTracks(
+    const std::vector<float> &currentEmbedding,
+    const std::vector<std::pair<std::string, std::vector<float>>>
+        &allEmbeddings,
+    const std::unordered_set<std::string> &excludePaths, int count,
+    int poolMultiplier) {
+  std::vector<std::string> result;
+  if (currentEmbedding.empty() || allEmbeddings.empty() || count <= 0) {
+    return result;
+  }
+  std::vector<std::pair<float, std::string>> scored;
+  scored.reserve(allEmbeddings.size());
+  for (const auto &[path, vec] : allEmbeddings) {
+    if (excludePaths.contains(path)) {
+      continue;
+    }
+    float sim = cosineSimilarity(currentEmbedding, vec);
+    if (sim > -0.9f) {
+      scored.emplace_back(sim, path);
+    }
+  }
+  if (scored.empty()) {
+    return result;
+  }
+  std::sort(scored.begin(), scored.end(), [](const auto &lhs, const auto &rhs) {
+    return lhs.first > rhs.first;
+  });
+  int poolSize =
+      std::min(static_cast<int>(scored.size()), count * poolMultiplier);
+  std::vector<std::string> pool;
+  pool.reserve(poolSize);
+  for (int i = 0; i < poolSize; ++i) {
+    pool.push_back(scored[i].second);
+  }
+  static std::random_device rd;
+  static std::mt19937 gen(rd());
+  std::shuffle(pool.begin(), pool.end(), gen);
+  int take = std::min(count, static_cast<int>(pool.size()));
+  result.assign(pool.begin(), pool.begin() + take);
+  return result;
 }

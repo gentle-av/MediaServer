@@ -405,8 +405,9 @@ bool MusicRepository::doIndexEmbeddings(
       if (stopToken.stop_requested()) {
         return false;
       }
-      if (fs::exists(path)) {
-        auto vec = AudioEmbeddingService::computeAudioEmbedding(path);
+      MusicMetadata metadata;
+      if (db->getMetadata(path, metadata)) {
+        auto vec = AudioEmbeddingService::computeMetadataEmbedding(metadata);
         if (!vec.empty()) {
           db->saveEmbedding(path, vec);
         }

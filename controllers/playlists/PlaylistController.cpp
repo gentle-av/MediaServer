@@ -97,14 +97,22 @@ PlaylistController::handleUpdatePlaylist(const StringHttpRequest &req) {
       return makeErrorResponse(400, "Missing or invalid field: tracks");
     }
     std::vector<std::string> paths = extractTrackPaths(*body);
-    auto existing = playlistRepository.loadPlaylist(name);
-    int currentIndex = existing ? existing->getCurrentIndex() : 0;
+    int currentIndex = 0;
+    if (playbackService) {
+      auto activeTracks = playbackService->getPlaylist();
+      int activeIdx = playbackService->getCurrentIndex();
+      if (activeIdx >= 0 && activeIdx < static_cast<int>(activeTracks.size())) {
+        const std::string &activePath = activeTracks[activeIdx];
+        for (int i = 0; i < static_cast<int>(paths.size()); ++i) {
+          if (paths[i] == activePath) {
+            currentIndex = i;
+            break;
+          }
+        }
+      }
+    }
     Playlist playlist = playlistRepository.createFromFilePaths(paths);
     if (!playlist.empty()) {
-      if (currentIndex < 0 ||
-          currentIndex >= static_cast<int>(playlist.size())) {
-        currentIndex = 0;
-      }
       playlist.setCurrentIndex(currentIndex);
     }
     if (!playlistRepository.savePlaylist(name, playlist)) {

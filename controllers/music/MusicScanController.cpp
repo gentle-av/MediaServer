@@ -115,4 +115,62 @@ void MusicScanController::register_all_routes() {
                    res.setStatus(200);
                    return res;
                  });
+  this->app_.post("/api/music/embeddings/index",
+                  [this](const StringHttpRequest &req) -> StringHttpResponse {
+                    StringHttpResponse res;
+                    nlohmann::json result = handleStartEmbeddingIndex(req);
+                    res.setJsonContent(result.dump());
+                    res.setStatus(result.value("success", false) ? 200 : 409);
+                    return res;
+                  });
+  this->app_.get("/api/music/embeddings/status",
+                 [this](const StringHttpRequest &req) -> StringHttpResponse {
+                   StringHttpResponse res;
+                   nlohmann::json result = handleEmbeddingIndexStatus(req);
+                   res.setJsonContent(result.dump());
+                   res.setStatus(200);
+                   return res;
+                 });
+}
+
+nlohmann::json
+MusicScanController::handleStartEmbeddingIndex(const StringHttpRequest &req) {
+  if (musicRepository.isIndexingEmbeddings()) {
+    auto resp =
+        this->error_response(409, "Embedding indexing already in progress");
+    resp["indexing"] = true;
+    return resp;
+  }
+  embedTotal = 0;
+  embedProcessed = 0;
+  embedFinished = false;
+  embedSuccess = true;
+  auto future =
+      musicRepository.indexEmbeddingsAsync([this](int total, int processed) {
+        embedTotal = total;
+        embedProcessed = processed;
+      });
+  std::thread([this, future]() mutable {
+    bool ok = future.get();
+    embedSuccess = ok;
+    embedFinished = true;
+  }).detach();
+  nlohmann::json resp = this->success_response("Embedding indexing started");
+  resp["indexing"] = true;
+  return resp;
+}
+
+nlohmann::json
+MusicScanController::handleEmbeddingIndexStatus(const StringHttpRequest &req) {
+  nlohmann::json resp;
+  resp["success"] = true;
+  resp["indexing"] = musicRepository.isIndexingEmbeddings();
+  resp["finished"] = embedFinished.load();
+  resp["index_result"] = embedSuccess.load() ? "ok" : "error";
+  resp["total"] = embedTotal.load();
+  resp["processed"] = embedProcessed.load();
+  resp["progress"] = embedTotal.load() > 0
+                         ? (embedProcessed.load() * 100 / embedTotal.load())
+                         : 0;
+  return resp;
 }

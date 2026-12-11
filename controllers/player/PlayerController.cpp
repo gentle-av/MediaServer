@@ -1,6 +1,7 @@
 #include "PlayerController.h"
 #include "../../services/music/AudioEmbeddingService.h"
 #include <iostream>
+#include <random>
 #include <unordered_set>
 
 PlayerController::PlayerController(
@@ -205,23 +206,62 @@ void PlayerController::register_all_routes() {
     res.setStatus(200);
     return res;
   });
-  app_.post("/api/audio/wave/next", [this](const StringHttpRequest &) {
+  app_.post("/api/audio/wave/next", [this](const StringHttpRequest &req) {
     StringHttpResponse res;
-    auto currentPlaylist = playbackService->getPlaylist();
-    int currentIdx = playbackService->getCurrentIndex();
-    if (currentPlaylist.empty() || currentIdx < 0 ||
-        currentIdx >= static_cast<int>(currentPlaylist.size())) {
+    if (!musicDb) {
       res.setJsonContent(
-          "{\"success\":false,\"error\":\"No active track for wave\"}");
-      res.setStatus(400);
+          "{\"success\":false,\"error\":\"Database not initialized\"}");
+      res.setStatus(500);
       return res;
     }
-    std::string currentPath = currentPlaylist[currentIdx];
-    auto currentVec = musicDb->getEmbedding(currentPath);
+    int count = 12;
+    std::string seedPath;
+    bool appendMode = false;
+    std::unordered_set<std::string> exclude;
+    auto bodyStr = req.getBodyString();
+    if (!bodyStr.empty()) {
+      try {
+        auto json = nlohmann::json::parse(bodyStr);
+        count = std::max(1, std::min(50, json.value("count", 12)));
+        seedPath = json.value("seed_track", "");
+        appendMode = json.value("append", false);
+        if (json.contains("exclude") && json["exclude"].is_array()) {
+          for (const auto &item : json["exclude"]) {
+            if (item.is_string()) {
+              exclude.insert(item.get<std::string>());
+            }
+          }
+        }
+      } catch (...) {
+      }
+    }
+    auto currentPlaylist = playbackService->getPlaylist();
+    int currentIdx = playbackService->getCurrentIndex();
+    if (seedPath.empty() && !currentPlaylist.empty() && currentIdx >= 0 &&
+        currentIdx < static_cast<int>(currentPlaylist.size())) {
+      seedPath = currentPlaylist[currentIdx];
+    }
+    auto allEmbeddings = musicDb->getAllEmbeddings();
+    if (allEmbeddings.empty()) {
+      res.setJsonContent("{\"success\":false,\"error\":\"No embeddings indexed "
+                         "in database\"}");
+      res.setStatus(404);
+      return res;
+    }
+    if (seedPath.empty()) {
+      static std::random_device rd;
+      static std::mt19937 gen(rd());
+      std::uniform_int_distribution<size_t> dist(0, allEmbeddings.size() - 1);
+      seedPath = allEmbeddings[dist(gen)].first;
+    }
+    auto currentVec = musicDb->getEmbedding(seedPath);
     if (currentVec.empty()) {
-      currentVec = AudioEmbeddingService::computeAudioEmbedding(currentPath);
+      MusicMetadata meta;
+      meta.filePath = seedPath;
+      musicDb->getMetadata(seedPath, meta);
+      currentVec = AudioEmbeddingService::computeMetadataEmbedding(meta);
       if (!currentVec.empty()) {
-        musicDb->saveEmbedding(currentPath, currentVec);
+        musicDb->saveEmbedding(seedPath, currentVec);
       }
     }
     if (currentVec.empty()) {
@@ -230,23 +270,25 @@ void PlayerController::register_all_routes() {
       res.setStatus(500);
       return res;
     }
-    std::unordered_set<std::string> exclude(currentPlaylist.begin(),
-                                            currentPlaylist.end());
-    auto allEmbeddings = musicDb->getAllEmbeddings();
-    std::string nextPath = AudioEmbeddingService::findNextRecommendedTrack(
-        currentVec, allEmbeddings, exclude, 10);
-    if (nextPath.empty()) {
-      res.setJsonContent(
-          "{\"success\":false,\"error\":\"No similar tracks found\"}");
-      res.setStatus(404);
-      return res;
+    exclude.insert(seedPath);
+    if (appendMode) {
+      for (const auto &p : currentPlaylist) {
+        exclude.insert(p);
+      }
     }
-    currentPlaylist.push_back(nextPath);
-    playbackService->setPlaylist(currentPlaylist,
-                                 static_cast<int>(currentPlaylist.size()) - 1);
+    auto recommended = AudioEmbeddingService::findRecommendedTracks(
+        currentVec, allEmbeddings, exclude, count, 3);
+    nlohmann::json tracksJson = nlohmann::json::array();
+    if (!appendMode) {
+      tracksJson.push_back(seedPath);
+    }
+    for (const auto &p : recommended) {
+      tracksJson.push_back(p);
+    }
     nlohmann::json resp;
     resp["success"] = true;
-    resp["next_track"] = nextPath;
+    resp["seed_track"] = seedPath;
+    resp["tracks"] = std::move(tracksJson);
     res.setJsonContent(resp.dump());
     res.setStatus(200);
     return res;
