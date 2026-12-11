@@ -28,6 +28,7 @@ public:
     track INTEGER,
     year INTEGER,
     genre TEXT,
+    embedding BLOB,
     last_scan TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS album_art (
@@ -42,6 +43,8 @@ public:
       sqlite3_free(errorText);
       return false;
     }
+    sqlite3_exec(db, "ALTER TABLE music_files ADD COLUMN embedding BLOB;",
+                 nullptr, nullptr, nullptr);
     return true;
   }
   sqlite3 *getDb() { return db; }
@@ -477,4 +480,91 @@ int MusicDatabase::countFilesInFolder(const std::string &folderPath) {
     sqlite3_finalize(statementHandle);
   }
   return count;
+}
+
+bool MusicDatabase::saveEmbedding(const std::string &filePath,
+                                  const std::vector<float> &embedding) {
+  if (embedding.empty()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  const char *sql = "UPDATE music_files SET embedding = ? WHERE file_path = ?";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) !=
+      SQLITE_OK) {
+    return false;
+  }
+  sqlite3_bind_blob(stmt, 1, embedding.data(),
+                    static_cast<int>(embedding.size() * sizeof(float)),
+                    SQLITE_TRANSIENT);
+  sqlite3_bind_text(stmt, 2, filePath.c_str(), -1, SQLITE_TRANSIENT);
+  bool success = (sqlite3_step(stmt) == SQLITE_DONE);
+  sqlite3_finalize(stmt);
+  return success;
+}
+
+std::vector<float> MusicDatabase::getEmbedding(const std::string &filePath) {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  std::vector<float> result;
+  const char *sql = "SELECT embedding FROM music_files WHERE file_path = ?";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    sqlite3_bind_text(stmt, 1, filePath.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+      const void *blob = sqlite3_column_blob(stmt, 0);
+      int bytes = sqlite3_column_bytes(stmt, 0);
+      if (blob && bytes > 0 && bytes % sizeof(float) == 0) {
+        size_t count = static_cast<size_t>(bytes) / sizeof(float);
+        const float *ptr = static_cast<const float *>(blob);
+        result.assign(ptr, ptr + count);
+      }
+    }
+    sqlite3_finalize(stmt);
+  }
+  return result;
+}
+
+std::vector<std::string> MusicDatabase::getPathsWithoutEmbedding() {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  std::vector<std::string> paths;
+  const char *sql = "SELECT file_path FROM music_files WHERE embedding IS NULL";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+      const char *text =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+      if (text) {
+        paths.emplace_back(text);
+      }
+    }
+    sqlite3_finalize(stmt);
+  }
+  return paths;
+}
+
+std::vector<std::pair<std::string, std::vector<float>>>
+MusicDatabase::getAllEmbeddings() {
+  std::lock_guard<std::mutex> lock(pImpl->databaseMutex);
+  std::vector<std::pair<std::string, std::vector<float>>> items;
+  const char *sql = "SELECT file_path, embedding FROM music_files WHERE "
+                    "embedding IS NOT NULL";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(pImpl->getDb(), sql, -1, &stmt, nullptr) ==
+      SQLITE_OK) {
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+      const char *pathText =
+          reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+      const void *blob = sqlite3_column_blob(stmt, 1);
+      int bytes = sqlite3_column_bytes(stmt, 1);
+      if (pathText && blob && bytes > 0 && bytes % sizeof(float) == 0) {
+        size_t count = static_cast<size_t>(bytes) / sizeof(float);
+        const float *ptr = static_cast<const float *>(blob);
+        items.emplace_back(pathText, std::vector<float>(ptr, ptr + count));
+      }
+    }
+    sqlite3_finalize(stmt);
+  }
+  return items;
 }

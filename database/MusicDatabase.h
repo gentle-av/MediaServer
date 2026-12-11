@@ -3,6 +3,7 @@
 #include "../models/MusicMetadata.h"
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct AlbumArtData {
@@ -36,6 +37,11 @@ public:
   std::string getFilePathByAlbumRaw(const std::string &albumName,
                                     const std::string &artistName = "");
   int countFilesInFolder(const std::string &folderPath);
+  bool saveEmbedding(const std::string &filePath,
+                     const std::vector<float> &embedding);
+  std::vector<float> getEmbedding(const std::string &filePath);
+  std::vector<std::string> getPathsWithoutEmbedding();
+  std::vector<std::pair<std::string, std::vector<float>>> getAllEmbeddings();
 
 private:
   class Impl;
