@@ -88,6 +88,7 @@ add_library(MetadataExtractor SHARED
     services/music/MetadataExtractor.cpp
     services/music/MetadataCache.cpp
 )
+add_library(AudioEmbeddingService SHARED services/music/AudioEmbeddingService.cpp)
 add_library(AudioPlaybackService SHARED services/player/AudioPlaybackService.cpp)
 add_library(AudioOutputService SHARED services/player/AudioOutputService.cpp)
 
@@ -207,7 +208,7 @@ install(TARGETS
     AlbumArtController AlbumManagementController MonitorController MediaServerCore WpVolumeControl
     Fb2MetadataExtractor BookmarkController BookController BookService BookDatabase
     BookRepository BookScanController BookContentService Fb2Parser
-    BookTocService BookTocController
+    BookTocService BookTocController AudioEmbeddingService
     LIBRARY DESTINATION lib/media-explorer/
 )
 
