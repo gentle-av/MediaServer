@@ -1,11 +1,14 @@
 #include "PlayerController.h"
+#include "../../services/music/AudioEmbeddingService.h"
 #include <iostream>
+#include <unordered_set>
 
 PlayerController::PlayerController(
     App &app, std::shared_ptr<AudioPlaybackService> playbackService,
-    std::shared_ptr<AudioOutputService> outputService)
-    : RestController<App>(app), playbackService(playbackService),
-      outputService(outputService) {}
+    std::shared_ptr<AudioOutputService> outputService,
+    std::shared_ptr<MusicDatabase> musicDb)
+    : RestController<App>(app), playbackService(std::move(playbackService)),
+      outputService(std::move(outputService)), musicDb(std::move(musicDb)) {}
 
 nlohmann::json
 PlayerController::jsonValueToNlohmann(const Json::Value &value) const {
@@ -199,6 +202,52 @@ void PlayerController::register_all_routes() {
     wrapped["data"]["current"] = outputService->getCurrentOutput();
     wrapped["data"]["available"] = outputService->getAvailableOutputs();
     res.setJsonContent(wrapped.dump());
+    res.setStatus(200);
+    return res;
+  });
+  app_.post("/api/audio/wave/next", [this](const StringHttpRequest &) {
+    StringHttpResponse res;
+    auto currentPlaylist = playbackService->getPlaylist();
+    int currentIdx = playbackService->getCurrentIndex();
+    if (currentPlaylist.empty() || currentIdx < 0 ||
+        currentIdx >= static_cast<int>(currentPlaylist.size())) {
+      res.setJsonContent(
+          "{\"success\":false,\"error\":\"No active track for wave\"}");
+      res.setStatus(400);
+      return res;
+    }
+    std::string currentPath = currentPlaylist[currentIdx];
+    auto currentVec = musicDb->getEmbedding(currentPath);
+    if (currentVec.empty()) {
+      currentVec = AudioEmbeddingService::computeAudioEmbedding(currentPath);
+      if (!currentVec.empty()) {
+        musicDb->saveEmbedding(currentPath, currentVec);
+      }
+    }
+    if (currentVec.empty()) {
+      res.setJsonContent("{\"success\":false,\"error\":\"Failed to compute "
+                         "track embedding\"}");
+      res.setStatus(500);
+      return res;
+    }
+    std::unordered_set<std::string> exclude(currentPlaylist.begin(),
+                                            currentPlaylist.end());
+    auto allEmbeddings = musicDb->getAllEmbeddings();
+    std::string nextPath = AudioEmbeddingService::findNextRecommendedTrack(
+        currentVec, allEmbeddings, exclude, 10);
+    if (nextPath.empty()) {
+      res.setJsonContent(
+          "{\"success\":false,\"error\":\"No similar tracks found\"}");
+      res.setStatus(404);
+      return res;
+    }
+    currentPlaylist.push_back(nextPath);
+    playbackService->setPlaylist(currentPlaylist,
+                                 static_cast<int>(currentPlaylist.size()) - 1);
+    nlohmann::json resp;
+    resp["success"] = true;
+    resp["next_track"] = nextPath;
+    res.setJsonContent(resp.dump());
     res.setStatus(200);
     return res;
   });

@@ -140,7 +140,7 @@ target_link_libraries(MusicScanController MusicRepository PlaylistRepository ${c
 target_link_libraries(MusicLibraryController MusicRepository ${commonLibs})
 target_link_libraries(MusicMetadataController MusicDatabase MetadataExtractor ${commonLibs})
 target_link_libraries(PlaylistController PlaylistRepository MusicRepository ${commonLibs})
-target_link_libraries(PlayerController AudioPlaybackService AudioOutputService ${commonLibs} AlsaMixer)
+target_link_libraries(PlayerController AudioPlaybackService AudioOutputService MusicDatabase AudioEmbeddingService ${commonLibs} AlsaMixer)
 target_link_libraries(VideoController FileSystemService PlaybackService VideoControlHandler ${commonLibs})
 target_link_libraries(PowerService ${commonLibs})
 target_link_libraries(PowerController ${commonLibs} PowerService)

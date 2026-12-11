@@ -162,8 +162,8 @@ bool MediaServerCore::initializeControllers() {
   playlistController = std::make_unique<PlaylistController>(
       *app, *playlistRepo, *musicRepo, playbackService);
   playlistController->register_routes();
-  playerController =
-      std::make_shared<PlayerController>(*app, playbackService, outputService);
+  playerController = std::make_shared<PlayerController>(*app, playbackService,
+                                                        outputService, musicDb);
   playerController->register_routes();
   metadataController = std::make_unique<MusicMetadataController>(
       *app, musicDb, cache, *musicRepo);
