@@ -279,9 +279,6 @@ void PlayerController::register_all_routes() {
     auto recommended = AudioEmbeddingService::findRecommendedTracks(
         currentVec, allEmbeddings, exclude, count, 3);
     nlohmann::json tracksJson = nlohmann::json::array();
-    if (!appendMode) {
-      tracksJson.push_back(seedPath);
-    }
     for (const auto &p : recommended) {
       tracksJson.push_back(p);
     }
