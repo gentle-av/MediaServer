@@ -320,17 +320,6 @@ bool MusicRepository::doScanMusicDirectory(
         }
       }
     }
-    auto unindexedPaths = db->getPathsWithoutEmbedding();
-    for (const auto &path : unindexedPaths) {
-      if (stopToken.stop_requested())
-        break;
-      if (!fs::exists(path))
-        continue;
-      auto vec = AudioEmbeddingService::computeAudioEmbedding(path);
-      if (!vec.empty()) {
-        db->saveEmbedding(path, vec);
-      }
-    }
     {
       std::unique_lock lock(mutex);
       invalidateAllLocked();
@@ -377,4 +366,77 @@ void MusicRepository::waitForPendingReload() {
 
 int MusicRepository::countFilesInFolder(const std::string &folderPath) const {
   return db->countFilesInFolder(folderPath);
+}
+
+std::shared_future<bool> MusicRepository::indexEmbeddingsAsync(
+    std::function<void(int total, int processed)> progressCallback) {
+  std::lock_guard<std::mutex> lock(embedMutex);
+  if (embedFuture.valid()) {
+    auto status = embedFuture.wait_for(std::chrono::milliseconds(0));
+    if (status == std::future_status::timeout) {
+      return std::shared_future<bool>();
+    }
+  }
+  embedStopSource = std::stop_source{};
+  embedPromise = std::promise<bool>();
+  embedFuture = embedPromise.get_future().share();
+  embedThread =
+      std::jthread([this, progressCallback](std::stop_token stopToken) {
+        bool success = doIndexEmbeddings(progressCallback, stopToken);
+        embedPromise.set_value(success);
+      });
+  return embedFuture;
+}
+
+bool MusicRepository::doIndexEmbeddings(
+    std::function<void(int total, int processed)> progressCallback,
+    std::stop_token stopToken) {
+  try {
+    if (stopToken.stop_requested()) {
+      return false;
+    }
+    auto unindexedPaths = db->getPathsWithoutEmbedding();
+    int total = static_cast<int>(unindexedPaths.size());
+    int processed = 0;
+    if (progressCallback) {
+      progressCallback(total, processed);
+    }
+    for (const auto &path : unindexedPaths) {
+      if (stopToken.stop_requested()) {
+        return false;
+      }
+      if (fs::exists(path)) {
+        auto vec = AudioEmbeddingService::computeAudioEmbedding(path);
+        if (!vec.empty()) {
+          db->saveEmbedding(path, vec);
+        }
+      }
+      processed++;
+      if (progressCallback) {
+        progressCallback(total, processed);
+      }
+    }
+    eventBus.publish("embeddings_indexed");
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+void MusicRepository::cancelEmbeddingIndexing() {
+  embedStopSource.request_stop();
+}
+
+bool MusicRepository::isIndexingEmbeddings() const {
+  std::lock_guard<std::mutex> lock(embedMutex);
+  return embedFuture.valid() &&
+         embedFuture.wait_for(std::chrono::milliseconds(0)) ==
+             std::future_status::timeout;
+}
+
+void MusicRepository::waitForEmbeddingIndexing() {
+  std::lock_guard<std::mutex> lock(embedMutex);
+  if (embedFuture.valid()) {
+    embedFuture.wait();
+  }
 }

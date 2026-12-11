@@ -44,6 +44,11 @@ public:
   void cancelScan();
   bool isScanning() const;
   void waitForScan();
+  std::shared_future<bool> indexEmbeddingsAsync(
+      std::function<void(int total, int processed)> progressCallback = nullptr);
+  void cancelEmbeddingIndexing();
+  bool isIndexingEmbeddings() const;
+  void waitForEmbeddingIndexing();
   EventBus &getEventBus() { return eventBus; }
   void subscribe(const std::string &event, EventBus::EventCallback callback) {
     eventBus.subscribe(event, callback);
@@ -79,6 +84,9 @@ private:
       const std::string &musicDir,
       std::function<void(int total, int processed)> progressCallback,
       std::stop_token stopToken);
+  bool doIndexEmbeddings(
+      std::function<void(int total, int processed)> progressCallback,
+      std::stop_token stopToken);
   std::shared_ptr<MusicDatabase> db;
   std::chrono::seconds defaultTtl{60};
   mutable std::shared_mutex mutex;
@@ -92,5 +100,10 @@ private:
   std::promise<bool> scanPromise;
   std::shared_future<bool> scanFuture;
   mutable std::mutex scanMutex;
+  std::jthread embedThread;
+  std::stop_source embedStopSource;
+  std::promise<bool> embedPromise;
+  std::shared_future<bool> embedFuture;
+  mutable std::mutex embedMutex;
   EventBus eventBus;
 };
