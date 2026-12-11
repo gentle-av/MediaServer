@@ -116,6 +116,7 @@ target_link_libraries(MusicRepository
     ${commonLibs}
     MkvAudioTrackInfo
     MusicDatabase
+    AudioEmbeddingService
     TagEditor
     MetadataExtractor
     EventBus

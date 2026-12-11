@@ -1,4 +1,5 @@
 #include "MusicRepository.h"
+#include "../services/music/AudioEmbeddingService.h"
 #include "../services/music/MetadataExtractor.h"
 #include <filesystem>
 #include <unordered_set>
@@ -317,6 +318,17 @@ bool MusicRepository::doScanMusicDirectory(
         if (db->removeFile(path)) {
           removedPaths.push_back(path);
         }
+      }
+    }
+    auto unindexedPaths = db->getPathsWithoutEmbedding();
+    for (const auto &path : unindexedPaths) {
+      if (stopToken.stop_requested())
+        break;
+      if (!fs::exists(path))
+        continue;
+      auto vec = AudioEmbeddingService::computeAudioEmbedding(path);
+      if (!vec.empty()) {
+        db->saveEmbedding(path, vec);
       }
     }
     {
